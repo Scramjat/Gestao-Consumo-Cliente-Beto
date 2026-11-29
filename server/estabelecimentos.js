@@ -36,21 +36,6 @@ const ownerInfo = (r) => ({
   endereco: r.endereco
 });
 
-/** Telefone com DDD (10 ou 11 números), guardado só com os números. Aceita +55 na frente. */
-function validPhone(value) {
-  let d = Utils.onlyDigits(V.text(value, { field: 'Telefone', max: 30 }));
-  if (!d) return '';
-  if (/^55\d{10,11}$/.test(d)) d = d.slice(2);
-  if (!/^[1-9]{2}\d{8,9}$/.test(d)) V.fail(400, 'Telefone: use o DDD e o número, como (11) 98765-4321.');
-  return d;
-}
-
-function validEmail(value) {
-  const email = V.text(value, { field: 'E-mail', max: 120 }).toLowerCase();
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) V.fail(400, 'E-mail inválido.');
-  return email;
-}
-
 /** CPF (11 números) ou CNPJ (14, também o alfanumérico), guardado sem pontuação. */
 function validDocument(value) {
   const doc = V.text(value, { field: 'CNPJ ou CPF', max: 30 }).toUpperCase().replace(/[\s./-]/g, '');
@@ -65,8 +50,8 @@ function validDocument(value) {
 
 const CONTACT = {
   responsavel: (v) => V.text(v, { field: 'Responsável', max: 80 }),
-  telefone: validPhone,
-  email: validEmail,
+  telefone: (v) => V.phone(v),
+  email: V.email,
   documento: validDocument,
   endereco: (v) => V.text(v, { field: 'Endereço', max: 200 })
 };
@@ -119,6 +104,73 @@ function createEstablishments({ db, secret, log = () => {} }) {
       await c.query('UPDATE estabelecimentos SET dono_id = $2, senha_hash = NULL, pin_hash = NULL WHERE id = $1', [est.id, id]);
       log(`Estabelecimento ${est.login}: login do bar virou o usuário admin dono`);
     }
+    await migrateTabs(c);
+  }
+
+  /**
+   * Comandas de antes dos eventos e do cadastro de clientes: as encerradas vão
+   * para um evento encerrado, as abertas para um evento aberto, e cada nome (ou
+   * CPF) vira um cliente cadastrado. Roda uma vez; depois não acha mais nada.
+   */
+  async function migrateTabs(c) {
+    const { rows: bars } = await c.query(
+      `SELECT DISTINCT e.id, e.login, e.dono_id FROM estabelecimentos e
+         JOIN comandas t ON t.estabelecimento_id = e.id
+        WHERE (t.noite_id IS NULL OR t.cliente_id IS NULL) AND e.dono_id IS NOT NULL`
+    );
+    for (const est of bars) {
+      const groups = [
+        ['encerrada_em IS NOT NULL', 'Antes dos eventos', true],
+        ['encerrada_em IS NULL', 'Contas abertas da versão anterior', false]
+      ];
+      for (const [where, nome, closed] of groups) {
+        const { rows: [span] } = await c.query(
+          `SELECT count(*)::int AS n, min(criada_em) AS de, max(coalesce(encerrada_em, criada_em)) AS ate
+             FROM comandas WHERE estabelecimento_id = $1 AND noite_id IS NULL AND ${where}`,
+          [est.id]
+        );
+        if (!span.n) continue;
+        const id = V.newId();
+        const de = new Date(span.de);
+        const ate = new Date(Math.max(new Date(span.ate).getTime(), de.getTime()) + (closed ? 1000 : 12 * 3600 * 1000));
+        await c.query(
+          `INSERT INTO noites (estabelecimento_id, id, nome, inicio, fim, criada_por, encerrada_em, encerrada_por)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [est.id, id, nome, de, ate, est.dono_id, closed ? ate : null, closed ? est.dono_id : null]
+        );
+        await c.query(
+          `UPDATE comandas SET noite_id = $2 WHERE estabelecimento_id = $1 AND noite_id IS NULL AND ${where}`, [est.id, id]
+        );
+      }
+
+      // Um cliente por CPF; sem CPF, um por nome
+      const { rows: tabs } = await c.query(
+        `SELECT id, cliente, cpf FROM comandas WHERE estabelecimento_id = $1 AND cliente_id IS NULL ORDER BY criada_em`,
+        [est.id]
+      );
+      const known = new Map();
+      for (const tab of tabs) {
+        const key = tab.cpf ? `cpf:${tab.cpf}` : `nome:${Billing.norm(tab.cliente)}`;
+        if (!known.has(key)) {
+          const id = V.newId();
+          await c.query(
+            `INSERT INTO clientes (estabelecimento_id, id, nome, nome_chave, cpf) VALUES ($1, $2, $3, $4, $5)`,
+            [est.id, id, tab.cliente, Billing.norm(tab.cliente), tab.cpf]
+          );
+          known.set(key, { id, tabs: [] });
+        }
+        known.get(key).tabs.push(tab.id);
+      }
+      for (const { id, tabs: ids } of known.values()) {
+        await c.query(
+          'UPDATE comandas SET cliente_id = $2 WHERE estabelecimento_id = $1 AND id = ANY($3)', [est.id, id, ids]
+        );
+      }
+      log(`Estabelecimento ${est.login}: comandas antigas ligadas a eventos e ${known.size} clientes cadastrados`);
+    }
+    // Daqui em diante, toda comanda tem evento
+    const { rows: [left] } = await c.query('SELECT count(*)::int AS n FROM comandas WHERE noite_id IS NULL');
+    if (!left.n) await c.query('ALTER TABLE comandas ALTER COLUMN noite_id SET NOT NULL');
   }
 
   /* ---------- Entrada de cada usuário ---------- */
@@ -306,7 +358,7 @@ function createEstablishments({ db, secret, log = () => {} }) {
     await db.tx(async (c) => {
       // Trava a linha: ninguém grava nele enquanto apaga
       await c.query('SELECT id FROM estabelecimentos WHERE id = $1 FOR UPDATE', [id]);
-      for (const table of ['eventos', 'pedidos', 'comandas', 'funcionarios', 'produtos']) {
+      for (const table of ['eventos', 'pedidos', 'comandas', 'noites', 'clientes', 'funcionarios', 'produtos']) {
         await c.query(`DELETE FROM ${table} WHERE estabelecimento_id = $1`, [id]);
       }
       await c.query('DELETE FROM estabelecimentos WHERE id = $1', [id]);

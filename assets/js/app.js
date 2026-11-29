@@ -38,11 +38,11 @@
     clientForm: $('#clientForm'),
     clientDialogTitle: $('#clientDialogTitle'),
     clientName: $('#clientName'),
-    clientCpf: $('#clientCpf'),
+    clientOptions: $('#clientOptions'),
+    clientPicked: $('#clientPicked'),
     clientTable: $('#clientTable'),
     clientWaiter: $('#clientWaiter'),
     nameError: $('#nameError'),
-    cpfError: $('#cpfError'),
     clientError: $('#clientError'),
 
     itemDialog: $('#itemDialog'),
@@ -116,7 +116,7 @@
     all: ['Ninguém na casa', 'Todas as contas foram encerradas. Veja em Concluídos.'],
     consuming: ['Ninguém consumindo', 'Nenhuma conta aberta com consumo lançado.'],
     idle: ['Todo mundo já pediu', 'Não há contas abertas sem consumo.'],
-    closed: ['Nenhuma conta encerrada', 'Aqui aparecem as contas encerradas nas últimas 24 horas.']
+    closed: ['Nenhuma conta encerrada', 'Aqui aparecem as contas já pagas deste evento.']
   };
 
   let waiterOptions = '';
@@ -124,7 +124,7 @@
   function renderWaiterFilter() {
     const html = '<option value="">Todos os garçons</option><option value="mine">Minhas mesas</option>'
       + Store.get().employees
-        .filter((p) => p.active || Store.get().clients.some((c) => c.waiterId === p.id))
+        .filter((p) => p.active || Store.eventClients().some((c) => c.waiterId === p.id))
         .map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
     if (html === waiterOptions) return;
     els.waiterFilter.innerHTML = html;
@@ -134,11 +134,19 @@
   }
 
   function render() {
-    const { clients } = Store.get();
     const loaded = Store.isLoaded();
 
     els.brandTitle.textContent = Api.establishment()?.nome || 'Comanda';
     els.todayLabel.textContent = Utils.formatToday();
+    // Sem evento aberto, a tela é a lista de eventos
+    const event = Events.render();
+    if (!event) {
+      els.loading.hidden = true;
+      return;
+    }
+    const clients = Store.eventClients();
+    const canOpen = Events.canOpenTabs(event);
+    ['#btnAddClient', '#btnEmptyAdd'].forEach((sel) => { $(sel).disabled = !canOpen; });
     renderWaiterFilter();
 
     const totalItems = clients.reduce((s, c) => s + c.items.reduce((t, i) => t + i.qty, 0), 0);
@@ -203,39 +211,89 @@
 
   async function openClientDialog(clientId = null) {
     if (!(await Waiter.ensure())) return;
+    if (!clientId && !Events.canOpenTabs()) {
+      UI.toast(Store.currentEvent()
+        ? 'Este evento não está em andamento: as comandas abrem a partir do início e até o evento ser encerrado.'
+        : 'Entre num evento para abrir comandas.', { type: 'warning' });
+      return;
+    }
     const client = clientId ? Store.getClient(clientId) : null;
     if (clientId && !client) return;
     editingId = clientId;
     newTabId = clientId ? null : Api.newId();
-    els.clientDialogTitle.textContent = client ? 'Editar conta' : 'Novo cliente';
+    els.clientDialogTitle.textContent = client ? 'Editar conta' : 'Nova comanda';
+    pick(client ? Store.customers().find((c) => c.id === client.customerId) || { id: client.customerId, name: client.name, cpf: client.cpf } : null);
     els.clientName.value = client ? client.name : '';
-    els.clientCpf.value = client?.cpf ? Utils.formatCPF(client.cpf) : '';
     els.clientTable.value = client?.table || '';
     fillResponsible(client ? client.waiterId : Store.waiter().id);
     UI.setFieldError(els.clientName, els.nameError, '');
-    UI.setFieldError(els.clientCpf, els.cpfError, '');
     els.clientError.textContent = '';
+    hideOptions();
     UI.Modal.open(els.clientDialog);
     els.clientName.focus();
   }
 
+  /* ---------- Escolha do cliente cadastrado ---------- */
+  let picked = null;          // cliente escolhido na lista
+  let options = [];           // clientes mostrados na lista
+  let active = -1;            // opção destacada pelo teclado
+
+  const customerLine = (c) => [
+    c.cpf ? Utils.formatCPF(c.cpf) : '',
+    c.phone ? Utils.formatPhone(c.phone) : ''
+  ].filter(Boolean).join(' · ');
+
+  function pick(customer) {
+    picked = customer;
+    els.clientPicked.textContent = customer ? (customerLine(customer) || 'Cliente cadastrado') : '';
+  }
+
+  function hideOptions() {
+    els.clientOptions.hidden = true;
+    els.clientName.setAttribute('aria-expanded', 'false');
+    active = -1;
+  }
+
+  function showOptions() {
+    const q = Utils.normalize(els.clientName.value);
+    const digits = Utils.onlyDigits(els.clientName.value);
+    const all = Store.customers();
+    options = !q ? [] : all.filter((c) => Utils.normalize(c.name).includes(q)
+      || (digits.length >= 3 && (c.cpf.includes(digits) || c.phone.includes(digits)))).slice(0, 8);
+    const isAdmin = Api.isAdmin();
+    els.clientOptions.innerHTML = options.length
+      ? options.map((c, i) => `<li role="option" class="picker__opt${i === active ? ' is-active' : ''}" data-index="${i}" aria-selected="${i === active}">
+          <strong>${esc(c.name)}</strong>${customerLine(c) ? `<small>${esc(customerLine(c))}</small>` : ''}
+        </li>`).join('')
+      : `<li class="picker__none">Nenhum cliente cadastrado com esse nome.${isAdmin
+        ? ' Cadastre em Administração → Clientes.'
+        : ' Peça a um administrador para cadastrar.'}</li>`;
+    els.clientOptions.hidden = !q;
+    els.clientName.setAttribute('aria-expanded', String(!!q));
+  }
+
+  function choose(index) {
+    const customer = options[index];
+    if (!customer) return;
+    pick(customer);
+    els.clientName.value = customer.name;
+    UI.setFieldError(els.clientName, els.nameError, '');
+    hideOptions();
+  }
+
   function validateClient() {
-    const name = els.clientName.value.trim();
-    const cpf = Utils.onlyDigits(els.clientCpf.value);
-    const nameMsg = name.length < 2 ? 'Digite o nome do cliente.' : '';
-    let cpfMsg = '';
-    if (cpf) {
-      if (cpf.length !== 11) cpfMsg = 'O CPF precisa ter 11 números.';
-      else if (!Utils.isValidCPF(cpf)) cpfMsg = 'CPF inválido. Confira os números.';
-      else {
-        const dup = Store.get().clients.find((c) => !c.closedAt && c.cpf === cpf && c.id !== editingId);
-        if (dup) cpfMsg = `Este CPF já está numa conta aberta de ${dup.name}.`;
-      }
+    let nameMsg = '';
+    if (!picked) {
+      nameMsg = 'Escolha um cliente da lista. Clientes novos são cadastrados em Administração → Clientes.';
+    } else {
+      const dup = Store.eventClients().find((c) => !c.closedAt && c.customerId === picked.id && c.id !== editingId);
+      if (dup) nameMsg = `${picked.name} já tem uma comanda aberta neste evento.`;
     }
     UI.setFieldError(els.clientName, els.nameError, nameMsg);
-    UI.setFieldError(els.clientCpf, els.cpfError, cpfMsg);
-    if (nameMsg || cpfMsg) return null;
-    return { name, cpf, table: els.clientTable.value.trim(), responsibleId: els.clientWaiter.value };
+    if (nameMsg) return null;
+    return {
+      name: picked.name, customerId: picked.id, table: els.clientTable.value.trim(), responsibleId: els.clientWaiter.value
+    };
   }
 
   async function saveClient(e) {
@@ -673,9 +731,9 @@
      ===================================================== */
   let itemsView = 'product';
 
-  /** Todos os pedidos na tela, com quem pediu, quando e quem lançou. */
+  /** Todos os pedidos do evento aberto, com quem pediu, quando e quem lançou. */
   function allOrders() {
-    return Store.get().clients
+    return Store.eventClients()
       .flatMap((c) => c.items.flatMap((item) => item.orders.map((o) => ({
         at: o.at, qty: o.qty, key: item.key, product: item.product, waiterId: o.waiterId, client: c
       }))))
@@ -757,18 +815,47 @@
     [els.clientDialog, els.itemDialog, els.itemsDialog, els.closeDialog].forEach(UI.Modal.bind);
 
     // Novo cliente
-    ['#btnAddClient', '#btnEmptyAdd', '#fabAdd'].forEach((sel) =>
+    ['#btnAddClient', '#btnEmptyAdd'].forEach((sel) =>
       $(sel).addEventListener('click', () => openClientDialog()));
+    // Botão flutuante: na lista de eventos cria um evento (admin); dentro de um evento, abre comanda
+    $('#fabAdd').addEventListener('click', () => {
+      if (Store.currentEvent()) openClientDialog();
+      else if (Api.isAdmin()) Events.openDialog();
+    });
 
     // Formulário do cliente
     els.clientForm.addEventListener('submit', saveClient);
-    els.clientCpf.addEventListener('input', () => {
-      els.clientCpf.value = Utils.formatCPF(els.clientCpf.value);
-      if (els.cpfError.textContent) UI.setFieldError(els.clientCpf, els.cpfError, '');
-    });
     els.clientName.addEventListener('input', () => {
+      pick(null);   // digitou de novo: precisa escolher na lista
+      active = -1;
+      showOptions();
       if (els.nameError.textContent) UI.setFieldError(els.clientName, els.nameError, '');
     });
+    // Lista de clientes: setas escolhem, Enter confirma, Esc fecha só a lista
+    els.clientName.addEventListener('keydown', (e) => {
+      if (els.clientOptions.hidden) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!options.length) return;
+        active = (active + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+        showOptions();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        choose(active >= 0 ? active : options.length === 1 ? 0 : -1);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        hideOptions();
+      }
+    });
+    // mousedown: escolhe antes de o campo perder o foco
+    els.clientOptions.addEventListener('mousedown', (e) => {
+      const opt = e.target.closest('[data-index]');
+      if (!opt) return;
+      e.preventDefault();
+      choose(Number(opt.dataset.index));
+    });
+    els.clientName.addEventListener('blur', () => setTimeout(hideOptions, 120));
 
     // Ações dentro dos cards (delegação de eventos)
     els.list.addEventListener('click', (e) => {
@@ -903,7 +990,7 @@
         return;
       }
       if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === 'n' || e.key === 'N') { e.preventDefault(); openClientDialog(); }
+      if ((e.key === 'n' || e.key === 'N') && Store.currentEvent()) { e.preventDefault(); openClientDialog(); }
       if (e.key === '/') { e.preventDefault(); els.search.focus(); }
     });
 

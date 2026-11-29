@@ -4,7 +4,8 @@
    pergunta se houve novidade (pelo número da revisão); depois de
    cada ação, busca os dados na hora.
 
-   Quem atende é quem está logado neste aparelho.
+   Quem atende é quem está logado neste aparelho. O evento em que o
+   aparelho está trabalhando fica guardado nele.
    ========================================================= */
 
 const Store = (() => {
@@ -12,7 +13,9 @@ const Store = (() => {
   const USER_EVERY = 15;          // a cada tantas atualizações, confere o próprio usuário
 
   const listeners = new Set();
-  const blank = () => ({ revision: null, employees: [], products: [], clients: [] });
+  const blank = () => ({ revision: null, employees: [], products: [], events: [], customers: [], clients: [] });
+  const eventKey = () => `comanda:evento:${Api.establishment()?.id}`;
+  let eventId = null;           // evento aberto neste aparelho (null = lista de eventos)
   let state = blank();
   let timer = null;
   let ticks = 0;
@@ -45,8 +48,17 @@ const Store = (() => {
     }))
   };
 
+  const toEvent = (e) => ({
+    id: e.id, name: e.nome, start: e.inicio, end: e.fim, closedAt: e.encerradaEm, closedBy: e.encerradaPor
+  });
+  const toCustomer = (c) => ({
+    id: c.id, name: c.nome, cpf: c.cpf, phone: c.telefone, email: c.email, note: c.observacao, active: c.ativo
+  });
+
   const toClient = (c) => ({
     id: c.id,
+    eventId: c.eventoId,
+    customerId: c.clienteId,
     name: c.cliente,
     cpf: c.cpf,
     table: c.mesa,
@@ -77,6 +89,8 @@ const Store = (() => {
   const fromServer = (data) => ({
     employees: data.funcionarios.map((f) => ({ id: f.id, name: f.nome, active: f.ativo, admin: !!f.admin })),
     products: data.produtos.map((p) => ({ id: p.id, name: p.nome, priceCents: p.precoCentavos, price: p.precoCentavos / 100 })),
+    events: (data.eventos || []).map(toEvent),
+    customers: (data.clientes || []).map(toCustomer),
     clients: data.comandas.map(toClient),
     // Só o histórico da gerência traz o que foi cancelado e reaberto
     cancels: (data.cancelamentos || []).map(toCancel),
@@ -145,8 +159,12 @@ const Store = (() => {
   // O servidor usa quem está logado; o garcomId vai só para o formato antigo continuar igual
   const asWaiter = (body = {}) => ({ ...body, garcomId: Api.user()?.id });
 
-  const tabBody = ({ name, cpf, table, responsibleId }) => asWaiter({
-    cliente: name, cpf, mesa: table, responsavelId: responsibleId
+  const tabBody = ({ customerId, table, responsibleId }) => asWaiter({
+    clienteId: customerId, mesa: table, responsavelId: responsibleId
+  });
+  const eventBody = ({ name, start, end }) => ({ nome: name, inicio: start, fim: end });
+  const customerBody = ({ name, cpf, phone, email, note, active }) => ({
+    nome: name, cpf, telefone: phone, email, observacao: note, ativo: active
   });
 
   const findEmployee = (id) => state.employees.find((e) => e.id === id);
@@ -164,6 +182,8 @@ const Store = (() => {
 
     start() {
       ticks = 0;
+      eventId = null;
+      try { eventId = localStorage.getItem(eventKey()); } catch { /* ignora */ }
       schedule();
       Api.refreshUser().then(emit, () => {});
       return quietRefresh();
@@ -173,6 +193,7 @@ const Store = (() => {
       generation += 1;
       clearTimeout(timer);
       state = blank();
+      eventId = null;
       emit();
     },
 
@@ -187,8 +208,34 @@ const Store = (() => {
       return findEmployee(user.id) || { id: user.id, name: user.nome, active: true, admin: user.admin };
     },
 
+    /* ---------- Eventos ---------- */
+    events: () => state.events,
+    /** O evento aberto neste aparelho, se ele ainda aparece (não foi excluído nem encerrado há mais de 24h). */
+    currentEvent: () => state.events.find((e) => e.id === eventId) || null,
+    /** Só as comandas do evento aberto. */
+    eventClients: () => state.clients.filter((c) => c.eventId === eventId),
+    setEvent(id) {
+      eventId = id;
+      try {
+        if (id) localStorage.setItem(eventKey(), id);
+        else localStorage.removeItem(eventKey());
+      } catch { /* ignora */ }
+      emit();
+    },
+    addEvent: (id, fields) => send('POST', '/api/eventos', { id, ...eventBody(fields) }),
+    updateEvent: (id, fields) => send('PATCH', `/api/eventos/${id}`, eventBody(fields), { retry: 0 }),
+    closeEvent: (id) => send('POST', `/api/eventos/${id}/encerrar`),
+    reopenEvent: (id) => send('POST', `/api/eventos/${id}/reabrir`),
+    removeEvent: (id) => send('DELETE', `/api/eventos/${id}`, undefined, { retry: 0 }),
+
+    /* ---------- Clientes fixos ---------- */
+    customers: () => state.customers,
+    listCustomers: () => Api.request('GET', '/api/clientes', { retry: 1 }),
+    addCustomer: (id, fields) => send('POST', '/api/clientes', { id, ...customerBody(fields) }),
+    updateCustomer: (id, fields) => send('PATCH', `/api/clientes/${id}`, customerBody(fields), { retry: 0 }),
+
     /* ---------- Contas e pedidos ---------- */
-    openTab: (id, fields) => send('POST', '/api/comandas', { id, ...tabBody(fields) }),
+    openTab: (id, fields) => send('POST', '/api/comandas', { id, eventoId: eventId, ...tabBody(fields) }),
     updateTab: (id, fields) => send('PATCH', tabUrl(id), tabBody(fields)),
     removeTab: (id) => send('DELETE', tabUrl(id), asWaiter(), { retry: 0 }),
 

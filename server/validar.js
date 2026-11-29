@@ -39,4 +39,20 @@ function integer(value, { field, min, max }) {
   return value;
 }
 
-module.exports = { HttpError, fail, newId, text, id, integer };
+/** Telefone com DDD (10 ou 11 números), guardado só com os números. Aceita +55 na frente. Vazio vale. */
+function phone(value, field = 'Telefone') {
+  let d = text(value, { field, max: 30 }).replace(/\D/g, '');
+  if (!d) return '';
+  if (/^55\d{10,11}$/.test(d)) d = d.slice(2);
+  if (!/^[1-9]{2}\d{8,9}$/.test(d)) fail(400, `${field}: use o DDD e o número, como (11) 98765-4321.`);
+  return d;
+}
+
+/** E-mail em minúsculas. Vazio vale. */
+function email(value) {
+  const e = text(value, { field: 'E-mail', max: 120 }).toLowerCase();
+  if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) fail(400, 'E-mail inválido.');
+  return e;
+}
+
+module.exports = { HttpError, fail, newId, text, id, integer, phone, email };

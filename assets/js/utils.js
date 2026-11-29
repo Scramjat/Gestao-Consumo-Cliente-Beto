@@ -16,6 +16,12 @@ const Utils = {
       .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
   },
 
+  /** 11987654321 -> "(11) 98765-4321" */
+  formatPhone(value) {
+    const m = Utils.onlyDigits(value).match(/^(\d{2})(\d{4,5})(\d{4})$/);
+    return m ? `(${m[1]}) ${m[2]}-${m[3]}` : String(value || '');
+  },
+
   /** Valida os dígitos verificadores do CPF. */
   isValidCPF(value) {
     const d = Utils.onlyDigits(value);

@@ -110,6 +110,50 @@ const SCHEMA = [
      PRIMARY KEY (estabelecimento_id, id)
    )`,
   `CREATE INDEX IF NOT EXISTS eventos_periodo ON eventos (estabelecimento_id, criado_em)`,
+  // Evento: a noite (ou o dia) de trabalho. Toda comanda pertence a um evento.
+  // (A tabela "eventos" já é o histórico de cancelamentos; por isso o nome "noites".)
+  `CREATE TABLE IF NOT EXISTS noites (
+     estabelecimento_id text NOT NULL REFERENCES estabelecimentos (id),
+     id text NOT NULL,
+     nome text NOT NULL,
+     inicio timestamptz NOT NULL,
+     fim timestamptz NOT NULL CHECK (fim > inicio),
+     criada_por text NOT NULL,
+     criada_em timestamptz NOT NULL DEFAULT now(),
+     encerrada_em timestamptz,
+     encerrada_por text,
+     PRIMARY KEY (estabelecimento_id, id),
+     FOREIGN KEY (estabelecimento_id, criada_por) REFERENCES funcionarios (estabelecimento_id, id),
+     FOREIGN KEY (estabelecimento_id, encerrada_por) REFERENCES funcionarios (estabelecimento_id, id)
+   )`,
+  `CREATE INDEX IF NOT EXISTS noites_encerradas ON noites (estabelecimento_id, encerrada_em)`,
+  // Clientes fixos do bar: a comanda só abre para quem está aqui
+  `CREATE TABLE IF NOT EXISTS clientes (
+     estabelecimento_id text NOT NULL REFERENCES estabelecimentos (id),
+     id text NOT NULL,
+     nome text NOT NULL,
+     nome_chave text NOT NULL,
+     cpf text NOT NULL DEFAULT '',
+     telefone text NOT NULL DEFAULT '',
+     email text NOT NULL DEFAULT '',
+     observacao text NOT NULL DEFAULT '',
+     ativo boolean NOT NULL DEFAULT true,
+     criado_em timestamptz NOT NULL DEFAULT now(),
+     PRIMARY KEY (estabelecimento_id, id)
+   )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS clientes_cpf_ativo ON clientes (estabelecimento_id, cpf) WHERE ativo AND cpf <> ''`,
+  `ALTER TABLE comandas ADD COLUMN IF NOT EXISTS noite_id text, ADD COLUMN IF NOT EXISTS cliente_id text`,
+  `CREATE INDEX IF NOT EXISTS comandas_noite ON comandas (estabelecimento_id, noite_id)`,
+  `DO $$ BEGIN
+     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'comandas_noite_fk') THEN
+       ALTER TABLE comandas ADD CONSTRAINT comandas_noite_fk
+         FOREIGN KEY (estabelecimento_id, noite_id) REFERENCES noites (estabelecimento_id, id);
+     END IF;
+     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'comandas_cliente_fk') THEN
+       ALTER TABLE comandas ADD CONSTRAINT comandas_cliente_fk
+         FOREIGN KEY (estabelecimento_id, cliente_id) REFERENCES clientes (estabelecimento_id, id);
+     END IF;
+   END $$`,
   // Anotada pela ferramenta de cópia de segurança (scripts/backup.js)
   `CREATE TABLE IF NOT EXISTS copias (
      id text PRIMARY KEY,

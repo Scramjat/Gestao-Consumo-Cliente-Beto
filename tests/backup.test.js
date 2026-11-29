@@ -19,7 +19,7 @@ process.env.PGSSL = 'disable';
 const PASSWORD = 'senha-de-backup-so-para-testes';
 const pgBin = process.env.PG_BIN || '';
 const adminUrl = process.env.TEST_DATABASE_URL;
-const TABLES = ['estabelecimentos', 'funcionarios', 'produtos', 'comandas', 'pedidos', 'eventos', 'copias'];
+const TABLES = ['estabelecimentos', 'funcionarios', 'produtos', 'noites', 'clientes', 'comandas', 'pedidos', 'eventos', 'copias'];
 
 let app;
 let bar;
@@ -63,7 +63,9 @@ before(async () => {
   await app.ok('POST', '/api/produtos', { ...bar.auth, body: { id: uuid(), nome: 'Porção "especial"', precoCentavos: 2850 } });
   const tabId = uuid();
   const staff = (url, body) => app.ok('POST', url, { token: bar.token, body });
-  await staff('/api/comandas', { id: tabId, garcomId: first.id, cliente: 'João\nda Silva', mesa: '7', cpf: '529.982.247-25' });
+  const noite = await app.nightOf(bar, 'Sexta "especial"');
+  const customer = await app.customerOf(bar, 'João da Silva', { cpf: '529.982.247-25' });
+  await staff('/api/comandas', { id: tabId, garcomId: first.id, eventoId: noite.id, clienteId: customer.id, mesa: '7' });
   await staff(`/api/comandas/${tabId}/pedidos`, { id: uuid(), garcomId: second.id, produto: 'Porção "especial"', quantidade: 3 });
   await staff(`/api/comandas/${tabId}/encerrar`, { garcomId: first.id, forma: 'pix', totalEsperadoCentavos: 8550 });
   made = await copy.create({ databaseUrl: app.databaseUrl, password: PASSWORD, folder, pgBin });
@@ -89,7 +91,7 @@ test('restaura tudo igual, e o sistema funciona em cima do banco restaurado', as
   const original = await dumpRows(app.databaseUrl);
   const target = await emptyDatabase();
   const counts = await copy.restore({ file: made.file, password: PASSWORD, databaseUrl: target, pgBin });
-  assert.deepEqual(counts, { comandas: 1, copias: 0, estabelecimentos: 1, eventos: 1, funcionarios: 3, pedidos: 1, produtos: 1 });
+  assert.deepEqual(counts, { clientes: 1, comandas: 1, copias: 0, estabelecimentos: 1, eventos: 1, funcionarios: 3, noites: 1, pedidos: 1, produtos: 1 });
   assert.deepEqual(await dumpRows(target), original);
 
   const restored = await createApp({ pool: new Pool({ connectionString: target }), secret: 'x'.repeat(40) });
@@ -282,7 +284,7 @@ test('checar mostra o que falta sem revelar senhas nem endereços', async () => 
   try {
     const ok = await run(good);
     assert.equal(ok.ready, true, ok.text);
-    assert.match(ok.text, /tabelas: comandas, copias/);
+    assert.match(ok.text, /tabelas: clientes, comandas, copias/);
     assert.deepEqual(fs.readdirSync(dir), []);
 
     const empty = await run({});

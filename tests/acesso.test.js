@@ -61,7 +61,10 @@ test('colaborador opera o dia, mas não mexe em usuários, preços, relatórios'
   const rotas = [
     ['GET', '/api/usuarios'], ['POST', '/api/funcionarios'], ['PATCH', `/api/funcionarios/${bar.employees[1].id}`],
     ['POST', '/api/produtos'], ['PATCH', `/api/produtos/${uuid()}`], ['DELETE', `/api/produtos/${uuid()}`],
-    ['GET', '/api/gerencia/historico?de=2026-01-01&ate=2026-02-01']
+    ['GET', '/api/gerencia/historico?de=2026-01-01&ate=2026-02-01'],
+    ['POST', '/api/eventos'], ['PATCH', `/api/eventos/${uuid()}`], ['DELETE', `/api/eventos/${uuid()}`],
+    ['POST', `/api/eventos/${uuid()}/encerrar`], ['POST', `/api/eventos/${uuid()}/reabrir`],
+    ['GET', '/api/clientes'], ['POST', '/api/clientes'], ['PATCH', `/api/clientes/${uuid()}`]
   ];
   for (const [method, path] of rotas) {
     const body = method === 'GET' ? undefined : { ativo: false, admin: true };
@@ -69,8 +72,10 @@ test('colaborador opera o dia, mas não mexe em usuários, preços, relatórios'
     assert.equal(r.status, 403, `${method} ${path}`);
     assert.equal(r.data.semPermissao, true);
   }
+  const noite = await app.nightOf(bar);
+  const customer = await app.customerOf(bar);
   const { comanda } = await app.ok('POST', '/api/comandas', {
-    token: ana.token, body: { id: uuid(), cliente: 'Carlos', mesa: '1', cpf: '' }
+    token: ana.token, body: { id: uuid(), eventoId: noite.id, clienteId: customer.id, mesa: '1' }
   });
   assert.deepEqual([comanda.garcomId, comanda.abertaPor], [ana.id, ana.id]);
   const sessao = await app.ok('GET', '/api/sessao', { token: ana.token });

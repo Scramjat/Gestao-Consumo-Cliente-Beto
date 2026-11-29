@@ -20,14 +20,19 @@ async function setup() {
   const tokenOf = (body) => [ana, bruno].find((e) => e.id === body?.garcomId)?.token || ana.token;
   const staff = (method, path, body) => app.call(method, path, { token: tokenOf(body), body });
   const act = (method, path, body) => app.ok(method, path, { token: tokenOf(body), body });
-  const openTab = async (extra = {}) => (await act('POST', '/api/comandas', {
-    id: uuid(), garcomId: ana.id, cliente: 'Carlos', mesa: '5', cpf: '', ...extra
-  })).comanda;
+  // Toda comanda é de um evento e de um cliente cadastrado: cada abertura cadastra um cliente novo
+  const noite = await app.nightOf(bar);
+  const openTab = async ({ cliente = 'Carlos', cpf = '', ...extra } = {}) => {
+    const customer = await app.customerOf(bar, cliente, { cpf });
+    return (await act('POST', '/api/comandas', {
+      id: uuid(), garcomId: ana.id, eventoId: noite.id, clienteId: customer.id, mesa: '5', ...extra
+    })).comanda;
+  };
   const order = async (tab, garcom = ana, quantidade = 1, nome = 'Cerveja') => (await act(
     'POST', `/api/comandas/${tab.id}/pedidos`, { id: uuid(), garcomId: garcom.id, produto: nome, quantidade }
   )).comanda;
   const read = () => act('GET', '/api/dados');
-  return { ...bar, ana, bruno, produto, staff, act, openTab, order, read };
+  return { ...bar, ana, bruno, produto, staff, act, openTab, order, read, noite };
 }
 
 test('a mesa tem um responsável e cada pedido guarda quem lançou', async () => {
@@ -130,8 +135,8 @@ test('o próprio banco recusa ligar dados de estabelecimentos diferentes', async
   const b = await setup();
   await assert.rejects(
     app.query(
-      `INSERT INTO comandas (estabelecimento_id, id, cliente, garcom_id, aberta_por) VALUES ($1, $2, 'x', $3, $3)`,
-      [a.id, uuid(), b.ana.id]
+      `INSERT INTO comandas (estabelecimento_id, id, cliente, garcom_id, aberta_por, noite_id) VALUES ($1, $2, 'x', $3, $3, $4)`,
+      [a.id, uuid(), b.ana.id, a.noite.id]
     ),
     { code: '23503' }
   );
@@ -158,7 +163,7 @@ test('pedidos lançados ao mesmo tempo não se sobrescrevem', async () => {
 test('reenviar a mesma ação não grava duas vezes, mesmo ao mesmo tempo', async () => {
   const bar = await setup();
   const tab = await bar.openTab();
-  const open = { id: tab.id, garcomId: bar.ana.id, cliente: 'Carlos', mesa: '5', cpf: '' };
+  const open = { id: tab.id, garcomId: bar.ana.id, eventoId: tab.eventoId, clienteId: tab.clienteId, mesa: '5' };
   await bar.act('POST', '/api/comandas', open);
 
   const body = { id: uuid(), garcomId: bar.ana.id, produto: 'Cerveja', quantidade: 3 };
@@ -256,11 +261,12 @@ test('excluir só vale para conta sem consumo', async () => {
 
 test('a revisão avisa quando há novidade e uma ação recusada não conta', async () => {
   const bar = await setup();
+  const customer = await app.customerOf(bar, 'Revisão');
   const first = await bar.read();
   assert.deepEqual(await bar.act('GET', `/api/dados?revisao=${first.revisao}`), { revisao: first.revisao, semMudancas: true });
-  await bar.staff('POST', '/api/comandas', { id: uuid(), cliente: 'X', mesa: '', cpf: '', garcomId: bar.ana.id });
+  await bar.staff('POST', '/api/comandas', { id: uuid(), eventoId: bar.noite.id, clienteId: uuid(), mesa: '', garcomId: bar.ana.id });
   assert.equal((await bar.read()).revisao, first.revisao);
-  await bar.openTab();
+  await bar.act('POST', '/api/comandas', { id: uuid(), eventoId: bar.noite.id, clienteId: customer.id, mesa: '', garcomId: bar.ana.id });
   const next = await bar.act('GET', `/api/dados?revisao=${first.revisao}`);
   assert.equal(next.revisao, first.revisao + 1);
   assert.equal(next.comandas.length, 1);
@@ -269,11 +275,19 @@ test('a revisão avisa quando há novidade e uma ação recusada não conta', as
 test('dados inválidos são recusados', async () => {
   const bar = await setup();
   const tab = await bar.openTab({ cpf: '529.982.247-25' });
-  assert.equal(tab.cpf, '52998224725');
-  const open = (extra) => bar.staff('POST', '/api/comandas', { id: uuid(), garcomId: bar.ana.id, cliente: 'Carlos', mesa: '', cpf: '', ...extra });
-  for (const extra of [{ cpf: '111.111.111-11' }, { cliente: ' ' }, { cliente: 'x'.repeat(81) }, { cliente: { a: 1 } }, { id: '../x' }]) {
+  assert.equal(tab.cpf, '52998224725');   // o CPF vem do cadastro do cliente
+  const customer = await app.customerOf(bar, 'Davi');
+  const open = (extra) => bar.staff('POST', '/api/comandas', {
+    id: uuid(), garcomId: bar.ana.id, eventoId: bar.noite.id, clienteId: customer.id, mesa: '', ...extra
+  });
+  for (const extra of [{ clienteId: uuid() }, { clienteId: undefined }, { eventoId: undefined }, { mesa: 'x'.repeat(21) }, { id: '../x' }]) {
     assert.equal((await open(extra)).status, 400, JSON.stringify(extra));
   }
+  const addCustomer = (body) => app.call('POST', '/api/clientes', { ...bar.auth, body: { id: uuid(), ...body } });
+  for (const body of [{ nome: ' ' }, { nome: 'x'.repeat(81) }, { nome: { a: 1 } }, { nome: 'Eva', cpf: '111.111.111-11' }, { nome: 'Eva', telefone: '123' }, { nome: 'Eva', email: 'sem-arroba' }]) {
+    assert.equal((await addCustomer(body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await addCustomer({ nome: 'Outro', cpf: '529.982.247-25' })).status, 409);   // CPF já cadastrado
   for (const quantidade of [0, -1, 1.5, '2', 1000]) {
     const r = await bar.staff('POST', `/api/comandas/${tab.id}/pedidos`, { id: uuid(), garcomId: bar.ana.id, produto: 'Cerveja', quantidade });
     assert.equal(r.status, 400, String(quantidade));

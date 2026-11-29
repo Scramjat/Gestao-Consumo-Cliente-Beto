@@ -1,7 +1,7 @@
 /* =========================================================
    Administração do bar (só para administradores)
-   Usuários (login, senha, admin, quem está online), produtos e
-   preços, e relatórios. Quem confere a permissão é o servidor:
+   Usuários (login, senha, admin, quem está online), clientes
+   fixos, produtos e preços, e relatórios. Quem confere a permissão é o servidor:
    a tela só esconde o que a pessoa não pode usar.
    ========================================================= */
 
@@ -20,6 +20,15 @@ const Manage = (() => {
     teamAdmin: $('#teamAdmin'),
     teamError: $('#teamError'),
     teamList: $('#teamList'),
+    customerForm: $('#customerForm'),
+    customerName: $('#customerName'),
+    customerCpf: $('#customerCpf'),
+    customerPhone: $('#customerPhone'),
+    customerEmail: $('#customerEmail'),
+    customerNote: $('#customerNote'),
+    customerError: $('#customerError'),
+    customerSearch: $('#customerSearch'),
+    customerList: $('#customerList'),
     productForm: $('#productForm'),
     productName: $('#productName'),
     productPrice: $('#productPrice'),
@@ -35,6 +44,7 @@ const Manage = (() => {
   let users = null;            // usuários vindos do servidor (só admin)
   const revealed = new Set();  // senhas que o admin pediu para ver
   let usersTimer = null;
+  let customers = null;        // cadastro completo (inclui os desativados), só admin
 
   const priceText = (cents) => (cents / 100).toFixed(2).replace('.', ',');
 
@@ -130,6 +140,64 @@ const Manage = (() => {
     </li>`;
   }
 
+  const customerLine = (c) => [
+    c.cpf ? Utils.formatCPF(c.cpf) : '',
+    c.telefone ? Utils.formatPhone(c.telefone) : '',
+    c.email
+  ].filter(Boolean).join(' · ');
+
+  function customerRow(c) {
+    if (c.id === editing) {
+      const input = (field, value, label, extra = '') => `<input class="prod__input user__input" data-field="${field}" value="${esc(value || '')}" aria-label="${label}" placeholder="${label}" autocomplete="off" ${extra}>`;
+      return `<li class="prod user is-editing" data-id="${c.id}">
+        <input class="prod__input prod__input--name" value="${esc(c.nome)}" maxlength="80" autocomplete="off" aria-label="Nome" placeholder="Nome">
+        ${input('cpf', c.cpf ? Utils.formatCPF(c.cpf) : '', 'CPF', 'inputmode="numeric" maxlength="14"')}
+        ${input('telefone', c.telefone ? Utils.formatPhone(c.telefone) : '', 'Telefone', 'type="tel" maxlength="20"')}
+        ${input('email', c.email, 'E-mail', 'type="email" maxlength="120"')}
+        ${input('observacao', c.observacao, 'Observação', 'maxlength="200"')}
+        <span class="prod__actions">
+          <button type="button" class="btn btn--primary btn--sm" data-act="save">Salvar</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-act="cancel">Cancelar</button>
+        </span>
+        <small class="field__error prod__error"></small>
+      </li>`;
+    }
+    return `<li class="prod user${c.ativo ? '' : ' is-off'}" data-id="${c.id}">
+      <span class="user__main">
+        <span class="prod__name">${esc(c.nome)}${c.ativo ? '' : ' <span class="tag">desativado</span>'}</span>
+        ${customerLine(c) ? `<span class="user__line">${esc(customerLine(c))}</span>` : ''}
+        ${c.observacao ? `<span class="presence">${esc(c.observacao)}</span>` : ''}
+      </span>
+      <span class="prod__actions">
+        <button type="button" class="icon-btn icon-btn--sm" data-act="edit" aria-label="Editar ${esc(c.nome)}">${Icons.svg('edit')}</button>
+        <button type="button" class="btn btn--ghost btn--sm" data-act="toggle-customer">${c.ativo ? 'Desativar' : 'Reativar'}</button>
+      </span>
+    </li>`;
+  }
+
+  function renderCustomers() {
+    if (!customers) {
+      paint('customers', els.customerList, '<li class="prod-empty">Carregando…</li>');
+      return;
+    }
+    const q = Utils.normalize(els.customerSearch.value);
+    const digits = Utils.onlyDigits(els.customerSearch.value);
+    const found = !q ? customers : customers.filter((c) => Utils.normalize(c.nome).includes(q)
+      || (digits.length >= 3 && (c.cpf.includes(digits) || c.telefone.includes(digits))));
+    paint('customers', els.customerList, found.length
+      ? found.map(customerRow).join('')
+      : `<li class="prod-empty">${customers.length ? 'Nenhum cliente encontrado.' : 'Cadastre o primeiro cliente no formulário acima.'}</li>`);
+  }
+
+  async function loadCustomers() {
+    try {
+      customers = (await Store.listCustomers()).clientes;
+      render();
+    } catch (e) {
+      if (e.status === 403) expired(e.message);
+    }
+  }
+
   function productRow(p) {
     if (p.id === editing) {
       return `<li class="prod is-editing" data-id="${p.id}">
@@ -175,12 +243,14 @@ const Manage = (() => {
   function render() {
     if (editing) return;
     if (view === 'team') renderTeam();
+    if (view === 'customers') renderCustomers();
     if (view === 'products') renderProducts();
   }
 
   function redraw() {
     shown = {};
     if (view === 'team') renderTeam();
+    if (view === 'customers') renderCustomers();
     if (view === 'products') renderProducts();
   }
 
@@ -210,14 +280,17 @@ const Manage = (() => {
     els.dialog.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== next; });
     UI.moveThumb(els.tabs);
     watchUsers(next === 'team');
+    if (next === 'customers') loadCustomers();
     redraw();
   }
 
   function show() {
-    [els.teamForm, els.productForm].forEach((f) => f.reset());
-    [els.teamError, els.productError].forEach((el) => { el.textContent = ''; });
+    [els.teamForm, els.customerForm, els.productForm].forEach((f) => f.reset());
+    [els.teamError, els.customerError, els.productError].forEach((el) => { el.textContent = ''; });
     els.productSearch.value = '';
+    els.customerSearch.value = '';
     users = null;
+    customers = null;
     revealed.clear();
     UI.Modal.open(els.dialog);
     setView(view);
@@ -264,6 +337,39 @@ const Manage = (() => {
     });
   }
 
+  /* ---------- Clientes ---------- */
+  function addCustomer(e) {
+    e.preventDefault();
+    const fields = {
+      name: els.customerName.value.trim(),
+      cpf: els.customerCpf.value.trim(),
+      phone: els.customerPhone.value.trim(),
+      email: els.customerEmail.value.trim(),
+      note: els.customerNote.value.trim()
+    };
+    if (fields.name.length < 2) {
+      els.customerError.textContent = 'Digite o nome do cliente.';
+      els.customerName.focus();
+      return;
+    }
+    UI.whileBusy(els.customerForm.querySelector('[type="submit"]'), async () => {
+      const id = idFor('customer', fields);
+      if (await run(els.customerError, () => Store.addCustomer(id, fields))) {
+        delete newIds.customer;
+        els.customerForm.reset();
+        UI.toast(`${fields.name} cadastrado`, { type: 'success' });
+        await loadCustomers();
+        els.customerName.focus();
+      }
+    });
+  }
+
+  function toggleCustomer(customer, button) {
+    UI.whileBusy(button, async () => {
+      if (await run(els.customerError, () => Store.updateCustomer(customer.id, { active: !customer.ativo }))) await loadCustomers();
+    });
+  }
+
   /* ---------- Produtos ---------- */
   function addProduct(e) {
     e.preventDefault();
@@ -300,7 +406,15 @@ const Manage = (() => {
     const errorEl = row.querySelector('.prod__error');
     const name = row.querySelector('.prod__input--name').value.trim();
     let action;
-    if (view === 'team') {
+    if (view === 'customers') {
+      const value = (field) => row.querySelector(`[data-field="${field}"]`).value.trim();
+      action = async () => {
+        await Store.updateCustomer(id, {
+          name, cpf: value('cpf'), phone: value('telefone'), email: value('email'), note: value('observacao')
+        });
+        await loadCustomers();
+      };
+    } else if (view === 'team') {
       const current = users.find((u) => u.id === id);
       const login = row.querySelector('[data-field="login"]').value.trim().toLowerCase();
       const password = row.querySelector('[data-field="password"]').value.trim();
@@ -348,6 +462,7 @@ const Manage = (() => {
         redraw();
         break;
       case 'toggle': toggleEmployee(users.find((u) => u.id === id), button); break;
+      case 'toggle-customer': toggleCustomer(customers.find((c) => c.id === id), button); break;
       case 'delete': removeProduct(Store.products().find((p) => p.id === id), button); break;
     }
   }
@@ -374,6 +489,7 @@ const Manage = (() => {
       watchUsers(false);
       editing = null;
       users = null;
+      customers = null;
       revealed.clear();
       shown = {};
     });
@@ -384,9 +500,15 @@ const Manage = (() => {
 
     els.teamForm.addEventListener('submit', addEmployee);
     els.teamForm.addEventListener('input', () => { els.teamError.textContent = ''; });
+    els.customerForm.addEventListener('submit', addCustomer);
+    els.customerForm.addEventListener('input', (e) => {
+      els.customerError.textContent = '';
+      if (e.target === els.customerCpf) els.customerCpf.value = Utils.formatCPF(els.customerCpf.value);
+    });
+    els.customerSearch.addEventListener('input', () => { editing = null; renderCustomers(); });
     els.productForm.addEventListener('submit', addProduct);
     els.productSearch.addEventListener('input', () => { editing = null; renderProducts(); });
-    [els.teamList, els.productList].forEach((list) => {
+    [els.teamList, els.customerList, els.productList].forEach((list) => {
       list.addEventListener('click', onListClick);
       list.addEventListener('keydown', onListKey);
     });

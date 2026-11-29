@@ -44,7 +44,7 @@ const ASSETS = [
   ...['theme', 'index', 'metrics', 'billing', 'animations', 'app', 'plataforma'].map((n) => `assets/css/${n}.css`),
   ...[
     'theme', 'utils', 'icons', 'billing', 'waiter-stats', 'excel', 'metrics', 'api', 'store', 'ui', 'waiter',
-    'prices', 'manage', 'reports', 'app', 'plataforma'
+    'prices', 'manage', 'reports', 'events', 'app', 'plataforma'
   ].map((n) => `assets/js/${n}.js`),
   ...['favicon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']
     .map((n) => `assets/img/${n}`),

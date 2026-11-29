@@ -61,6 +61,18 @@ async function startApp(options = {}) {
     return r.data;
   }
 
+  /** Um evento em andamento (começou há 1 hora) e um cliente cadastrado, pelo admin do bar. */
+  async function nightOf(bar, nome = 'Noite de teste') {
+    const now = Date.now();
+    return (await ok('POST', '/api/eventos', {
+      ...bar.auth,
+      body: { id: crypto.randomUUID(), nome, inicio: new Date(now - 3600e3).toISOString(), fim: new Date(now + 6 * 3600e3).toISOString() }
+    })).evento;
+  }
+  async function customerOf(bar, nome = 'Carlos', extra = {}) {
+    return (await ok('POST', '/api/clientes', { ...bar.auth, body: { id: crypto.randomUUID(), nome, ...extra } })).cliente;
+  }
+
   const ownerToken = async () => (await ok('POST', '/api/plataforma/login', { body: OWNER })).token;
 
   /**
@@ -91,7 +103,7 @@ async function startApp(options = {}) {
   }
 
   return {
-    call, ok, ownerToken, newEstablishment,
+    call, ok, ownerToken, newEstablishment, nightOf, customerOf,
     databaseUrl: url.href,
     query: async (sql, params) => {
       const client = new Client({ connectionString: url.href });

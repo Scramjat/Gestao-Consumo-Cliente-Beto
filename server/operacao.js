@@ -24,6 +24,7 @@ const RECENT_CLOSED_MS = 24 * 3600 * 1000;
 const MAX_HISTORY_MS = 367 * 24 * 3600 * 1000;
 const MAX_PRICE_CENTS = 10000000;   // R$ 100.000,00
 const MAX_QTY = 999;
+const MAX_EVENT_MS = 48 * 3600 * 1000;    // um evento dura no máximo 2 dias
 
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 const json = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
@@ -38,8 +39,28 @@ const toOrder = (r) => ({
   garcomId: r.garcom_id,
   criadoEm: iso(r.criado_em)
 });
+const toEvent = (r) => ({
+  id: r.id,
+  nome: r.nome,
+  inicio: iso(r.inicio),
+  fim: iso(r.fim),
+  criadaPor: r.criada_por,
+  encerradaEm: iso(r.encerrada_em),
+  encerradaPor: r.encerrada_por || null
+});
+const toCustomer = (r) => ({
+  id: r.id,
+  nome: r.nome,
+  cpf: r.cpf,
+  telefone: r.telefone,
+  email: r.email,
+  observacao: r.observacao,
+  ativo: r.ativo
+});
 const toTab = (r, orders) => ({
   id: r.id,
+  eventoId: r.noite_id,
+  clienteId: r.cliente_id,
   cliente: r.cliente,
   cpf: r.cpf,
   mesa: r.mesa,
@@ -52,14 +73,41 @@ const toTab = (r, orders) => ({
   pedidos: orders
 });
 
-function tabFields(body) {
-  const cpf = Utils.onlyDigits(V.text(body.cpf, { field: 'CPF', max: 20 }));
+const tableField = (value) => V.text(value, { field: 'Mesa', max: 20 });
+
+function cpfField(value) {
+  const cpf = Utils.onlyDigits(V.text(value, { field: 'CPF', max: 20 }));
   if (cpf && !Utils.isValidCPF(cpf)) V.fail(400, 'CPF inválido.');
+  return cpf;
+}
+
+/** Cadastro de cliente: só o nome é obrigatório. */
+function customerFields(body, current = {}) {
+  const pick = (key, check) => (body[key] === undefined ? current[key] ?? '' : check(body[key]));
   return {
-    cliente: V.text(body.cliente, { field: 'Nome do cliente', min: 2, max: 80 }),
-    cpf,
-    mesa: V.text(body.mesa, { field: 'Mesa', max: 20 })
+    nome: pick('nome', (v) => V.text(v, { field: 'Nome do cliente', min: 2, max: 80 })),
+    cpf: pick('cpf', cpfField),
+    telefone: pick('telefone', (v) => V.phone(v)),
+    email: pick('email', V.email),
+    observacao: pick('observacao', (v) => V.text(v, { field: 'Observação', max: 200 }))
   };
+}
+
+function moment(value, field) {
+  const ms = typeof value === 'string' ? Date.parse(value) : NaN;
+  if (Number.isNaN(ms)) V.fail(400, `${field}: data e hora inválidas.`);
+  return new Date(ms);
+}
+
+/** Nome, início e fim do evento. O fim é depois do início, no máximo 2 dias. */
+function eventFields(body, current = {}) {
+  const nome = body.nome === undefined ? current.nome : V.text(body.nome, { field: 'Nome do evento', min: 2, max: 80 });
+  const inicio = body.inicio === undefined ? current.inicio : moment(body.inicio, 'Início');
+  const fim = body.fim === undefined ? current.fim : moment(body.fim, 'Fim');
+  if (!nome || !inicio || !fim) V.fail(400, 'Preencha o nome, a data e os horários do evento.');
+  if (fim <= inicio) V.fail(400, 'O fim precisa ser depois do início.');
+  if (fim - inicio > MAX_EVENT_MS) V.fail(400, 'Um evento dura no máximo 2 dias.');
+  return { nome, inicio, fim };
 }
 
 const productName = (value) => V.text(value, { field: 'Produto', min: 2, max: 80 });
@@ -154,23 +202,31 @@ function createOperation({ db, secret }) {
       const revisao = Number((await one(c, 'SELECT revisao FROM estabelecimentos WHERE id = $1', [est])).revisao);
       if (since !== null && since === revisao) return { revisao, semMudancas: true };
 
+      // Eventos abertos ou agendados, e os encerrados nas últimas 24 horas, com todas as comandas deles
       const cutoff = new Date(Date.now() - RECENT_CLOSED_MS).toISOString();
-      const where = 't.estabelecimento_id = $1 AND (t.encerrada_em IS NULL OR t.encerrada_em >= $2)';
+      const visible = 'n.estabelecimento_id = $1 AND (n.encerrada_em IS NULL OR n.encerrada_em >= $2)';
+      const inVisible = `JOIN noites n ON n.estabelecimento_id = t.estabelecimento_id AND n.id = t.noite_id WHERE ${visible}`;
       const employees = await c.query(
         'SELECT * FROM funcionarios WHERE estabelecimento_id = $1 ORDER BY nome_chave', [est]
       );
       const products = await productRows(c, est);
-      const tabs = await c.query(`SELECT t.* FROM comandas t WHERE ${where} ORDER BY t.criada_em, t.id`, [est, cutoff]);
+      const nights = await c.query(`SELECT n.* FROM noites n WHERE ${visible} ORDER BY n.inicio, n.id`, [est, cutoff]);
+      const tabs = await c.query(`SELECT t.* FROM comandas t ${inVisible} ORDER BY t.criada_em, t.id`, [est, cutoff]);
       const orders = await c.query(
         `SELECT p.* FROM pedidos p
            JOIN comandas t ON t.estabelecimento_id = p.estabelecimento_id AND t.id = p.comanda_id
-          WHERE ${where} ORDER BY p.criado_em, p.id`,
+           ${inVisible} ORDER BY p.criado_em, p.id`,
         [est, cutoff]
+      );
+      const customers = await c.query(
+        'SELECT * FROM clientes WHERE estabelecimento_id = $1 AND ativo ORDER BY nome_chave, id', [est]
       );
       return {
         revisao,
         funcionarios: employees.rows.map(toEmployee),
         produtos: products.map(toProduct),
+        eventos: nights.rows.map(toEvent),
+        clientes: customers.rows.map(toCustomer),
         comandas: groupTabs(tabs.rows, orders.rows)
       };
     });
@@ -351,20 +407,48 @@ function createOperation({ db, secret }) {
 
   /* ---------- Comandas (contas dos clientes) ---------- */
 
+  /** O evento precisa existir, ter começado e não estar encerrado. */
+  async function runningNight(c, est, id) {
+    const night = (await one(c, 'SELECT * FROM noites WHERE estabelecimento_id = $1 AND id = $2', [est, id]))
+      || V.fail(404, 'Evento não encontrado.');
+    if (night.encerrada_em) V.fail(409, 'Este evento está encerrado.');
+    if (new Date(night.inicio) > new Date()) V.fail(409, 'Este evento ainda não começou. Abra as comandas a partir do horário de início.');
+    return night;
+  }
+
+  /** Só cliente cadastrado (e ativo) recebe comanda, uma aberta por evento. */
+  async function customerForTab(c, est, customerId, nightId, tabId = null) {
+    const customer = await one(
+      c, 'SELECT * FROM clientes WHERE estabelecimento_id = $1 AND id = $2', [est, V.id(customerId, 'Cliente')]
+    );
+    if (!customer || !customer.ativo) V.fail(400, 'Escolha um cliente cadastrado.');
+    const other = await one(
+      c,
+      `SELECT 1 FROM comandas WHERE estabelecimento_id = $1 AND noite_id = $2 AND cliente_id = $3
+          AND encerrada_em IS NULL AND id <> $4`,
+      [est, nightId, customer.id, tabId || '']
+    );
+    if (other) V.fail(409, `${customer.nome} já tem uma comanda aberta neste evento.`);
+    return customer;
+  }
+
   /** Abre uma conta. O responsável é quem abriu, a menos que escolham outro. */
   function openTab(est, body) {
     const id = V.id(body.id);
-    const f = tabFields(body);
+    const mesa = tableField(body.mesa);
+    const nightId = V.id(body.eventoId, 'Evento');
     return mutate(est, async (c) => {
       if (!(await findTab(c, est, id))) {
         const actor = await activeEmployee(c, est, body.garcomId);
+        const night = await runningNight(c, est, nightId);
+        const customer = await customerForTab(c, est, body.clienteId, night.id);
         const waiter = body.responsavelId === undefined
           ? actor
           : await activeEmployee(c, est, body.responsavelId, 'Garçom responsável');
         await c.query(
-          `INSERT INTO comandas (estabelecimento_id, id, cliente, cpf, mesa, garcom_id, aberta_por)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [est, id, f.cliente, f.cpf, f.mesa, waiter.id, actor.id]
+          `INSERT INTO comandas (estabelecimento_id, id, cliente, cpf, mesa, garcom_id, aberta_por, noite_id, cliente_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          [est, id, customer.nome, customer.cpf, mesa, waiter.id, actor.id, night.id, customer.id]
         );
       }
       return { comanda: await tabView(c, est, id) };
@@ -375,8 +459,13 @@ function createOperation({ db, secret }) {
     return mutate(est, async (c) => {
       const tab = await stillOpen(c, est, id);
       const actor = await activeEmployee(c, est, body.garcomId);
-      const pick = (key, column) => (body[key] === undefined ? tab[column] : body[key]);
-      const f = tabFields({ cliente: pick('cliente', 'cliente'), cpf: pick('cpf', 'cpf'), mesa: pick('mesa', 'mesa') });
+      const f = { cliente: tab.cliente, cpf: tab.cpf, mesa: body.mesa === undefined ? tab.mesa : tableField(body.mesa) };
+      let customerId = tab.cliente_id;
+      if (body.clienteId !== undefined && body.clienteId !== tab.cliente_id) {
+        const customer = await customerForTab(c, est, body.clienteId, tab.noite_id, id);
+        Object.assign(f, { cliente: customer.nome, cpf: customer.cpf });
+        customerId = customer.id;
+      }
       let waiterId = tab.garcom_id;
       if (body.responsavelId !== undefined && body.responsavelId !== waiterId) {
         waiterId = (await activeEmployee(c, est, body.responsavelId, 'Garçom responsável')).id;
@@ -385,9 +474,9 @@ function createOperation({ db, secret }) {
         });
       }
       await c.query(
-        `UPDATE comandas SET cliente = $3, cpf = $4, mesa = $5, garcom_id = $6
+        `UPDATE comandas SET cliente = $3, cpf = $4, mesa = $5, garcom_id = $6, cliente_id = $7
           WHERE estabelecimento_id = $1 AND id = $2`,
-        [est, id, f.cliente, f.cpf, f.mesa, waiterId]
+        [est, id, f.cliente, f.cpf, f.mesa, waiterId, customerId]
       );
       return { comanda: await tabView(c, est, id) };
     });
@@ -508,6 +597,8 @@ function createOperation({ db, secret }) {
     return mutate(est, async (c) => {
       const tab = await requiredTab(c, est, id);
       if (tab.encerrada_em) {
+        const night = await one(c, 'SELECT encerrada_em FROM noites WHERE estabelecimento_id = $1 AND id = $2', [est, tab.noite_id]);
+        if (night?.encerrada_em) V.fail(409, 'Este evento está encerrado. Um administrador precisa reabrir o evento antes.');
         const actor = await activeEmployee(c, est, body.garcomId);
         await record(c, est, {
           tipo: 'reabrir', comandaId: id, garcomId: actor.id, detalhes: json(tab.pagamento)
@@ -522,7 +613,122 @@ function createOperation({ db, secret }) {
     });
   }
 
+  /* ---------- Eventos: a noite de trabalho (só admin) ---------- */
+  const findNight = (c, est, id) => one(c, 'SELECT * FROM noites WHERE estabelecimento_id = $1 AND id = $2', [est, id]);
+  const requiredNight = async (c, est, id) => (await findNight(c, est, id)) || V.fail(404, 'Evento não encontrado.');
+
+  function addEvent(est, body, actorId) {
+    const id = V.id(body.id);
+    const f = eventFields(body);
+    return mutate(est, async (c) => {
+      if (!(await findNight(c, est, id))) {
+        await c.query(
+          'INSERT INTO noites (estabelecimento_id, id, nome, inicio, fim, criada_por) VALUES ($1, $2, $3, $4, $5, $6)',
+          [est, id, f.nome, f.inicio, f.fim, actorId]
+        );
+      }
+      return { evento: toEvent(await findNight(c, est, id)) };
+    });
+  }
+
+  function updateEvent(est, id, body) {
+    return mutate(est, async (c) => {
+      const night = await requiredNight(c, est, id);
+      if (night.encerrada_em) V.fail(409, 'Reabra o evento para editar.');
+      const f = eventFields(body, { nome: night.nome, inicio: new Date(night.inicio), fim: new Date(night.fim) });
+      await c.query(
+        'UPDATE noites SET nome = $3, inicio = $4, fim = $5 WHERE estabelecimento_id = $1 AND id = $2',
+        [est, id, f.nome, f.inicio, f.fim]
+      );
+      return { evento: toEvent(await findNight(c, est, id)) };
+    });
+  }
+
+  /** Só encerra quando todas as comandas do evento já foram pagas (encerradas). */
+  function closeEvent(est, id, actorId) {
+    return mutate(est, async (c) => {
+      const night = await requiredNight(c, est, id);
+      if (!night.encerrada_em) {
+        const { n } = await one(
+          c, 'SELECT count(*)::int AS n FROM comandas WHERE estabelecimento_id = $1 AND noite_id = $2 AND encerrada_em IS NULL',
+          [est, id]
+        );
+        if (n) V.fail(409, `Ainda há ${n === 1 ? '1 comanda aberta' : `${n} comandas abertas`} neste evento. Encerre todas antes.`);
+        await c.query(
+          'UPDATE noites SET encerrada_em = now(), encerrada_por = $3 WHERE estabelecimento_id = $1 AND id = $2',
+          [est, id, actorId]
+        );
+      }
+      return { evento: toEvent(await findNight(c, est, id)) };
+    });
+  }
+
+  function reopenEvent(est, id) {
+    return mutate(est, async (c) => {
+      await requiredNight(c, est, id);
+      await c.query(
+        'UPDATE noites SET encerrada_em = NULL, encerrada_por = NULL WHERE estabelecimento_id = $1 AND id = $2', [est, id]
+      );
+      return { evento: toEvent(await findNight(c, est, id)) };
+    });
+  }
+
+  /** Excluir só um evento sem nenhuma comanda (criado por engano). */
+  function removeEvent(est, id) {
+    return mutate(est, async (c) => {
+      await requiredNight(c, est, id);
+      const used = await one(c, 'SELECT 1 FROM comandas WHERE estabelecimento_id = $1 AND noite_id = $2 LIMIT 1', [est, id]);
+      if (used) V.fail(409, 'Só dá para excluir um evento sem comandas.');
+      await c.query('DELETE FROM noites WHERE estabelecimento_id = $1 AND id = $2', [est, id]);
+      return {};
+    });
+  }
+
+  /* ---------- Clientes fixos (só admin cadastra) ---------- */
+  const DUPLICATE_CUSTOMER = 'Já existe um cliente ativo com esse CPF.';
+  const findCustomer = (c, est, id) => one(c, 'SELECT * FROM clientes WHERE estabelecimento_id = $1 AND id = $2', [est, id]);
+
+  function listCustomers(est) {
+    return db.snapshot(async (c) => ({
+      clientes: (await c.query(
+        'SELECT * FROM clientes WHERE estabelecimento_id = $1 ORDER BY ativo DESC, nome_chave, id', [est]
+      )).rows.map(toCustomer)
+    }));
+  }
+
+  function addCustomer(est, body) {
+    const id = V.id(body.id);
+    const f = customerFields(body);
+    return unique(DUPLICATE_CUSTOMER, () => mutate(est, async (c) => {
+      if (!(await findCustomer(c, est, id))) {
+        await c.query(
+          `INSERT INTO clientes (estabelecimento_id, id, nome, nome_chave, cpf, telefone, email, observacao)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [est, id, f.nome, Billing.norm(f.nome), f.cpf, f.telefone, f.email, f.observacao]
+        );
+      }
+      return { cliente: toCustomer(await findCustomer(c, est, id)) };
+    }));
+  }
+
+  /** Cliente nunca é apagado (as comandas antigas apontam para ele): só desativado. */
+  function updateCustomer(est, id, body) {
+    if (body.ativo !== undefined && typeof body.ativo !== 'boolean') V.fail(400, 'Situação inválida.');
+    return unique(DUPLICATE_CUSTOMER, () => mutate(est, async (c) => {
+      const found = (await findCustomer(c, est, id)) || V.fail(404, 'Cliente não encontrado.');
+      const f = customerFields(body, found);
+      await c.query(
+        `UPDATE clientes SET nome = $3, nome_chave = $4, cpf = $5, telefone = $6, email = $7, observacao = $8, ativo = $9
+          WHERE estabelecimento_id = $1 AND id = $2`,
+        [est, id, f.nome, Billing.norm(f.nome), f.cpf, f.telefone, f.email, f.observacao, body.ativo ?? found.ativo]
+      );
+      return { cliente: toCustomer(await findCustomer(c, est, id)) };
+    }));
+  }
+
   return {
+    addEvent, updateEvent, closeEvent, reopenEvent, removeEvent,
+    listCustomers, addCustomer, updateCustomer,
     data, history,
     listUsers, addEmployee, updateEmployee,
     addProduct, updateProduct, removeProduct,

@@ -86,8 +86,10 @@ test('excluir pede a senha do dono e o login, e apaga tudo só daquele estabelec
   for (const b of [bar, vizinho]) {
     await app.ok('POST', '/api/produtos', { ...b.auth, body: { id: uuid(), nome: 'Cerveja', precoCentavos: 750 } });
     const garcomId = b.employees[0].id;
+    const noite = await app.nightOf(b);
+    const customer = await app.customerOf(b);
     const { comanda } = await app.ok('POST', '/api/comandas', {
-      token: b.token, body: { id: uuid(), garcomId, cliente: 'Carlos', mesa: '1', cpf: '' }
+      token: b.token, body: { id: uuid(), garcomId, eventoId: noite.id, clienteId: customer.id, mesa: '1' }
     });
     const { comanda: comPedido } = await app.ok('POST', `/api/comandas/${comanda.id}/pedidos`, {
       token: b.token, body: { id: uuid(), garcomId, produto: 'Cerveja', quantidade: 2 }
@@ -106,7 +108,7 @@ test('excluir pede a senha do dono e o login, e apaga tudo só daquele estabelec
 
   await app.ok('DELETE', `${BASE}/${bar.id}`, { token: owner, body: { senha: OWNER.senha, confirmacao: 'BAR-EXCLUIR' } });
 
-  for (const table of ['estabelecimentos', 'funcionarios', 'produtos', 'comandas', 'pedidos', 'eventos']) {
+  for (const table of ['estabelecimentos', 'funcionarios', 'produtos', 'noites', 'clientes', 'comandas', 'pedidos', 'eventos']) {
     const column = table === 'estabelecimentos' ? 'id' : 'estabelecimento_id';
     const count = async (id) => (await app.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${column} = $1`, [id]))[0].n;
     assert.equal(await count(bar.id), 0, `${table} do excluído`);

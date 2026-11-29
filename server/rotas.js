@@ -133,6 +133,18 @@ function createRoutes({ establishments, operation, owner, limiter }) {
     return result;
   });
 
+  route('POST', '/api/eventos', 'admin', ({ est, user, body }) => operation.addEvent(est.id, body, user.id));
+  route('PATCH', '/api/eventos/:id', 'admin', ({ est, params, body }) => operation.updateEvent(est.id, params.id, body));
+  route('DELETE', '/api/eventos/:id', 'admin', ({ est, params }) => operation.removeEvent(est.id, params.id));
+  route('POST', '/api/eventos/:id/encerrar', 'admin',
+    ({ est, user, params }) => operation.closeEvent(est.id, params.id, user.id));
+  route('POST', '/api/eventos/:id/reabrir', 'admin', ({ est, params }) => operation.reopenEvent(est.id, params.id));
+
+  route('GET', '/api/clientes', 'admin', ({ est }) => operation.listCustomers(est.id));
+  route('POST', '/api/clientes', 'admin', ({ est, body }) => operation.addCustomer(est.id, body));
+  route('PATCH', '/api/clientes/:id', 'admin',
+    ({ est, params, body }) => operation.updateCustomer(est.id, params.id, body));
+
   route('POST', '/api/produtos', 'admin', ({ est, body }) => operation.addProduct(est.id, body));
   route('PATCH', '/api/produtos/:id', 'admin',
     ({ est, params, body }) => operation.updateProduct(est.id, params.id, body));

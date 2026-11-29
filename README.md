@@ -7,11 +7,19 @@ Cada estabelecimento tem a própria equipe (cada pessoa com o próprio login), o
 ## Como usar
 
 1. A plataforma cria o estabelecimento em `/plataforma`, com o **login e a senha do dono** do bar (escolhidos por ela).
-2. O dono entra em `/` no tablet ou celular. Ele é **administrador**: em **Administração** (cadeado, só aparece para admin) cadastra a equipe, os produtos e os preços.
+2. O dono entra em `/` no tablet ou celular. Ele é **administrador**: em **Administração** (cadeado, só aparece para admin) cadastra a equipe, os **clientes**, os produtos e os preços.
 3. Cada pessoa da equipe recebe **login e senha próprios** e entra com eles. Os pedidos saem no nome de quem está logado. Num aparelho compartilhado, quem for usar sai (botão **Sair**) e entra com o próprio login.
-4. **Novo cliente** abre a conta, com mesa, CPF (opcional) e garçom responsável. O responsável pode ser trocado em **Editar**.
-5. **+ Consumo** lança o pedido no nome de quem está logado. **+** lança mais um; **−** cancela uma unidade do pedido mais recente.
-6. **Encerrar** mostra a conta e pede a forma de pagamento: PIX, crédito, débito ou dinheiro (uma por conta; o sistema não calcula troco nem faz fechamento de caixa). As encerradas ficam em **Concluídos** por 24 horas e podem ser reabertas.
+4. A primeira tela são os **eventos** (a noite ou o dia de trabalho). Um admin cria o evento com nome, data, início e fim (fim antes do início = dia seguinte). Pode ser **agendado** para outro dia: as comandas só abrem a partir do horário de início. Clicar no evento entra nele; **Eventos**, no alto, volta para a lista. O aparelho lembra em que evento estava.
+5. Dentro do evento, **Novo cliente** abre a comanda: digite o nome (ou o CPF) e **escolha um cliente cadastrado** na lista; o CPF vem do cadastro. Cada cliente tem no máximo uma comanda aberta por evento. Mesa e garçom responsável são escolhidos ali e podem ser trocados em **Editar**.
+6. **+ Consumo** lança o pedido no nome de quem está logado. **+** lança mais um; **−** cancela uma unidade do pedido mais recente.
+7. **Encerrar** (da comanda) mostra a conta e pede a forma de pagamento: PIX, crédito, débito ou dinheiro (uma por conta; o sistema não calcula troco nem faz fechamento de caixa). As encerradas ficam em **Concluídos** do evento e podem ser reabertas.
+8. **Encerrar evento** (só admin) só funciona quando **todas as comandas do evento já foram pagas**. Evento encerrado não recebe comanda nova nem reabre comanda; um admin pode **Reabrir** o evento. Encerrado, ele fica na lista por 24 horas. Evento sem nenhuma comanda pode ser excluído.
+
+### Clientes
+
+Em **Administração → Clientes** (só admin): nome obrigatório; CPF, telefone, e-mail e observação opcionais. O CPF não se repete entre clientes ativos. Cliente não é apagado, só **desativado** (as comandas antigas continuam apontando para ele); desativado não aparece na escolha da comanda.
+
+**Bares da versão anterior:** ao ligar o servidor, as comandas já encerradas vão para um evento encerrado "Antes dos eventos" e as abertas para um evento aberto "Contas abertas da versão anterior". Cada nome (ou CPF) dessas comandas vira um cliente cadastrado.
 
 Os aparelhos se atualizam sozinhos a cada 4 segundos. O sistema precisa de internet: sem resposta do servidor, aparece uma faixa vermelha e **nada novo é salvo**; o pedido que falhou continua na janela para tentar de novo.
 
@@ -170,7 +178,7 @@ As rotas e o nível de acesso de cada uma estão em `server/rotas.js`.
 
 ## Dados
 
-Tabelas `estabelecimentos`, `funcionarios`, `produtos`, `comandas`, `pedidos`, `eventos` e `copias` (registro das cópias de segurança), criadas quando o servidor liga. `eventos` registra cancelamentos, encerramentos, reaberturas, exclusões e troca de garçom responsável. Funcionários e produtos são desativados, não apagados.
+Tabelas `estabelecimentos`, `funcionarios`, `produtos`, `clientes`, `noites` (os eventos da tela), `comandas`, `pedidos`, `eventos` (histórico de cancelamentos e reaberturas) e `copias` (registro das cópias de segurança), criadas quando o servidor liga. `eventos` registra cancelamentos, encerramentos, reaberturas, exclusões e troca de garçom responsável. Funcionários e produtos são desativados, não apagados.
 
 As tabelas da versão anterior (`app_state`, `accounts`, `backups`) **não são lidas nem alteradas**.
 
@@ -204,8 +212,9 @@ assets/js/
   app.js                contas, pedidos, encerramento e login
   ui.js                 janelas, avisos e cards
   waiter.js             Minha conta: quem está logado e troca da própria senha
+  events.js             eventos: lista, entrar, criar, encerrar e reabrir
   prices.js             consulta de preços
-  manage.js             administração: usuários, produtos e relatórios
+  manage.js             administração: usuários, clientes, produtos e relatórios
   reports.js            relatórios: busca os dados, período e download
   metrics.js            indicadores, gráficos e tabelas
   excel.js              planilha .xlsx

@@ -74,6 +74,42 @@
 
   <main class="container">
 
+    <!-- ===== Eventos: a primeira tela. Entrar num evento mostra as comandas dele ===== -->
+    <section id="eventsView" hidden>
+      <div class="events-head">
+        <div>
+          <h2 class="events-head__title">Eventos</h2>
+          <p class="events-head__sub">Entre no evento para trabalhar nas comandas</p>
+        </div>
+        <button class="btn btn--primary btn--lg" id="btnAddEvent" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg> Novo evento</button>
+      </div>
+      <section class="client-grid" id="eventList" aria-live="polite"></section>
+      <div class="empty" id="eventsEmpty" hidden>
+        <div class="empty__art" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        </div>
+        <h2>Nenhum evento</h2>
+        <p id="eventsEmptyText">Crie o evento da noite para começar a abrir comandas.</p>
+        <button class="btn btn--primary" id="btnEmptyEvent" hidden>Criar primeiro evento</button>
+      </div>
+    </section>
+
+    <div id="tabsView" hidden>
+    <!-- ===== Evento aberto ===== -->
+    <div class="event-bar">
+      <button type="button" class="btn btn--ghost btn--sm" id="btnBackEvents" aria-label="Voltar para os eventos">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+        Eventos
+      </button>
+      <div class="event-bar__info">
+        <strong id="eventBarName"></strong>
+        <span id="eventBarMeta"></span>
+      </div>
+      <span class="badge" id="eventBarBadge"></span>
+      <span class="event-bar__tools" id="eventBarTools"></span>
+    </div>
+    <p class="event-note" id="eventNote" role="status" hidden></p>
+
     <!-- ===== Resumo ===== -->
     <!-- Cada card abre o que ele representa: filtra a lista ou mostra os itens -->
     <section class="stats" id="statsGroup" aria-label="Resumo">
@@ -100,7 +136,7 @@
       <button class="stat stat--done" data-filter="closed">
         <span class="stat__label">Concluídos</span>
         <strong class="stat__value" id="statClosed">0</strong>
-        <span class="stat__hint">Encerradas nas últimas 24h</span>
+        <span class="stat__hint">Contas pagas neste evento</span>
       </button>
     </section>
 
@@ -139,7 +175,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 11h1a3 3 0 0 1 0 6h-1"/><path d="M4 8h13v9a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4Z"/><path d="M7 2v2M11 2v2M15 2v2"/></svg>
       </div>
       <h2>Nenhum cliente ainda</h2>
-      <p>Cadastre o primeiro cliente para começar a anotar o consumo.</p>
+      <p>Abra a primeira comanda deste evento para começar a anotar o consumo.</p>
       <button class="btn btn--primary" id="btnEmptyAdd">Cadastrar primeiro cliente</button>
     </div>
 
@@ -147,12 +183,51 @@
       <h2 id="noResultsTitle">Nada encontrado</h2>
       <p id="noResultsText">Nenhum cliente corresponde à busca ou ao filtro.</p>
     </div>
+    </div>
   </main>
 
   <!-- Botão flutuante (celular) -->
   <button class="fab" id="fabAdd" aria-label="Novo cliente">
     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
   </button>
+
+  <!-- ===== Modal: novo evento / editar evento (só admin) ===== -->
+  <dialog class="modal" id="eventDialog" aria-labelledby="eventDialogTitle">
+    <form class="modal__card" id="eventForm" novalidate>
+      <header class="modal__head">
+        <h2 id="eventDialogTitle">Novo evento</h2>
+        <button type="button" class="icon-btn icon-btn--sm" data-close aria-label="Fechar">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </header>
+      <div class="modal__body">
+        <label class="field">
+          <span class="field__label">Nome do evento <em>*</em></span>
+          <input id="eventName" type="text" maxlength="80" autocomplete="off" placeholder="Ex.: Sexta do pagode">
+        </label>
+        <div class="event-times">
+          <label class="field">
+            <span class="field__label">Data <em>*</em></span>
+            <input id="eventDate" type="date">
+          </label>
+          <label class="field">
+            <span class="field__label">Início <em>*</em></span>
+            <input id="eventStart" type="time">
+          </label>
+          <label class="field">
+            <span class="field__label">Fim <em>*</em></span>
+            <input id="eventEnd" type="time">
+          </label>
+        </div>
+        <p class="field__note" id="eventHint">Se o fim for antes do início, o evento termina no dia seguinte. Comandas só abrem a partir do início.</p>
+        <p class="form-error" id="eventError" role="alert"></p>
+      </div>
+      <footer class="modal__foot">
+        <button type="button" class="btn btn--ghost" data-close>Cancelar</button>
+        <button type="submit" class="btn btn--primary">Salvar</button>
+      </footer>
+    </form>
+  </dialog>
 
   <!-- ===== Modal: cadastro / edição de cliente ===== -->
   <dialog class="modal" id="clientDialog" aria-labelledby="clientDialogTitle">
@@ -165,11 +240,14 @@
       </header>
 
       <div class="modal__body">
-        <label class="field">
-          <span class="field__label">Nome <em>*</em></span>
-          <input id="clientName" name="name" type="text" maxlength="80" autocomplete="off" placeholder="Ex.: Gabriel">
+        <div class="field picker">
+          <label class="field__label" for="clientName">Cliente <em>*</em></label>
+          <input id="clientName" name="name" type="text" maxlength="80" autocomplete="off" placeholder="Digite o nome ou o CPF"
+            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="clientOptions">
+          <ul class="picker__list" id="clientOptions" role="listbox" hidden></ul>
           <small class="field__error" id="nameError"></small>
-        </label>
+          <small class="field__hint" id="clientPicked"></small>
+        </div>
 
         <label class="field">
           <span class="field__label">Número da mesa <span class="field__hint">(opcional)</span></span>
@@ -181,11 +259,6 @@
           <select id="clientWaiter"></select>
         </label>
 
-        <label class="field">
-          <span class="field__label">CPF <span class="field__hint">(opcional)</span></span>
-          <input id="clientCpf" name="cpf" type="text" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="000.000.000-00">
-          <small class="field__error" id="cpfError"></small>
-        </label>
         <p class="form-error" id="clientError" role="alert"></p>
       </div>
 
@@ -395,6 +468,7 @@
         <div class="segmented segmented--small" id="manageTabs" role="group" aria-label="Área">
           <span class="segmented__thumb" aria-hidden="true"></span>
           <button type="button" class="segmented__btn is-active" data-view="team">Usuários</button>
+          <button type="button" class="segmented__btn" data-view="customers">Clientes</button>
           <button type="button" class="segmented__btn" data-view="products">Produtos</button>
           <button type="button" class="segmented__btn" data-view="reports">Relatórios</button>
         </div>
@@ -418,6 +492,38 @@
             <small class="field__error prod-add__error" id="teamError" role="alert"></small>
           </form>
           <ul class="prod-list" id="teamList"></ul>
+        </section>
+
+        <section class="panel" data-panel="customers" hidden>
+          <form class="user-add customer-add" id="customerForm" novalidate>
+            <label class="field">
+              <span class="field__label">Nome <em>*</em></span>
+              <input id="customerName" maxlength="80" autocomplete="off" placeholder="Ex.: Gabriel Souza">
+            </label>
+            <label class="field">
+              <span class="field__label">CPF <span class="field__hint">(opcional)</span></span>
+              <input id="customerCpf" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="000.000.000-00">
+            </label>
+            <label class="field">
+              <span class="field__label">Telefone <span class="field__hint">(opcional)</span></span>
+              <input id="customerPhone" type="tel" maxlength="20" autocomplete="off" placeholder="(11) 98765-4321">
+            </label>
+            <label class="field">
+              <span class="field__label">E-mail <span class="field__hint">(opcional)</span></span>
+              <input id="customerEmail" type="email" maxlength="120" autocomplete="off">
+            </label>
+            <label class="field customer-add__note">
+              <span class="field__label">Observação <span class="field__hint">(opcional)</span></span>
+              <input id="customerNote" maxlength="200" autocomplete="off" placeholder="Ex.: prefere mesa na varanda">
+            </label>
+            <button class="btn btn--primary" type="submit">Adicionar</button>
+            <small class="field__error prod-add__error" id="customerError" role="alert"></small>
+          </form>
+          <label class="search">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" id="customerSearch" placeholder="Buscar por nome, CPF ou telefone" autocomplete="off" aria-label="Buscar cliente">
+          </label>
+          <ul class="prod-list" id="customerList"></ul>
         </section>
 
         <section class="panel" data-panel="products" hidden>
@@ -512,6 +618,7 @@
   <script src="assets/js/prices.js"></script>
   <script src="assets/js/manage.js"></script>
   <script src="assets/js/reports.js"></script>
+  <script src="assets/js/events.js"></script>
   <script src="assets/js/app.js"></script>
 </body>
 </html>
