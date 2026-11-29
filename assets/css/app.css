@@ -89,6 +89,12 @@
 .mx-table tr.is-alert td { background: var(--warning-soft); }
 .mx-table small { color: var(--text-muted); }
 .panel { display: flex; flex-direction: column; gap: 14px; }
+/* A busca cresce na barra (linha); dentro de um painel (coluna) ela crescia para baixo */
+.panel .search { flex: none; }
+
+/* Administração: as três abas com o mesmo tamanho (a lista rola por dentro) */
+#manageDialog .modal__card { height: min(640px, calc(100vh - 32px)); }
+#manageDialog .modal__body { flex: 1; min-height: 0; }
 .prod-add--team { grid-template-columns: 1fr auto; }
 .prod.is-off .prod__name { color: var(--text-faint); }
 .secret-form { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
