@@ -29,6 +29,22 @@ const Utils = {
     return calc(9) === Number(d[9]) && calc(10) === Number(d[10]);
   },
 
+  /**
+   * Valida o CNPJ, inclusive o alfanumérico (emitido desde julho de 2026):
+   * 12 letras ou números e 2 dígitos verificadores. Recebe sem pontuação, em maiúsculas.
+   */
+  isValidCNPJ(value) {
+    const c = String(value || '');
+    if (!/^[A-Z0-9]{12}\d{2}$/.test(c) || /^(.)\1{13}$/.test(c)) return false;
+    const digit = (len) => {
+      let sum = 0;
+      for (let i = 0; i < len; i++) sum += (c.charCodeAt(i) - 48) * (((len - 1 - i) % 8) + 2);
+      const rest = sum % 11;
+      return rest < 2 ? 0 : 11 - rest;
+    };
+    return digit(12) === Number(c[12]) && digit(13) === Number(c[13]);
+  },
+
   formatTime(iso) {
     // Com segundos, para conferir exatamente quando foi cada pedido
     return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });

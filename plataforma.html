@@ -55,6 +55,26 @@
             <input name="login" minlength="3" maxlength="40" required autocapitalize="none" autocomplete="off" placeholder="Ex.: bar-do-beto">
           </label>
           <button type="submit">Criar</button>
+          <details class="extra">
+            <summary>Cadastro do cliente (opcional)</summary>
+            <div class="grid2">
+              <label>Responsável
+                <input name="responsavel" maxlength="80" autocomplete="off" placeholder="Ex.: Roberto Silva">
+              </label>
+              <label>Telefone ou WhatsApp
+                <input name="telefone" type="tel" maxlength="30" autocomplete="off" placeholder="(11) 98765-4321">
+              </label>
+              <label>E-mail
+                <input name="email" type="email" maxlength="120" autocomplete="off" placeholder="contato@bar.com.br">
+              </label>
+              <label>CNPJ ou CPF
+                <input name="documento" maxlength="30" autocomplete="off" autocapitalize="characters" placeholder="00.000.000/0000-00">
+              </label>
+              <label class="wide">Endereço
+                <input name="endereco" maxlength="200" autocomplete="off" placeholder="Rua, número, bairro, cidade">
+              </label>
+            </div>
+          </details>
         </form>
       </section>
 
@@ -62,6 +82,84 @@
       <ul id="list"></ul>
     </div>
   </main>
+
+  <!-- ===== Visualizar / editar um estabelecimento ===== -->
+  <dialog id="viewDialog" aria-labelledby="viewTitle">
+    <h2 id="viewTitle"></h2>
+    <p id="viewMessage" class="message" role="alert" hidden></p>
+
+    <div id="viewDetails">
+      <dl class="details">
+        <dt>Nome</dt><dd id="viewNome"></dd>
+        <dt>Login</dt><dd id="viewLogin"></dd>
+        <dt>Responsável</dt><dd id="viewResponsavel"></dd>
+        <dt>Telefone</dt><dd id="viewTelefone"></dd>
+        <dt>E-mail</dt><dd id="viewEmail"></dd>
+        <dt>CNPJ ou CPF</dt><dd id="viewDocumento"></dd>
+        <dt>Endereço</dt><dd id="viewEndereco"></dd>
+        <dt>Senha</dt><dd class="note">Protegida: nem o sistema consegue ver. Use <strong>Nova senha</strong> para gerar outra.</dd>
+        <dt>PIN</dt><dd class="note">Protegido. Use <strong>Novo PIN</strong> para gerar outro.</dd>
+        <dt>Situação</dt><dd id="viewSituacao"></dd>
+        <dt>Criado em</dt><dd id="viewCriado"></dd>
+        <dt>Último acesso</dt><dd id="viewAcesso"></dd>
+      </dl>
+      <div class="actions">
+        <button id="viewEdit" type="button">Editar</button>
+        <button id="viewClose" type="button" class="secondary push-right">Fechar</button>
+      </div>
+    </div>
+
+    <form id="editForm" hidden>
+      <label>Nome
+        <input name="nome" minlength="2" maxlength="80" required>
+      </label>
+      <label>Login
+        <input name="login" minlength="3" maxlength="40" required autocapitalize="none" autocomplete="off">
+      </label>
+      <p class="muted">Cadastro do cliente (opcional)</p>
+      <div class="grid2">
+        <label>Responsável
+          <input name="responsavel" maxlength="80" autocomplete="off" placeholder="Ex.: Roberto Silva">
+        </label>
+        <label>Telefone ou WhatsApp
+          <input name="telefone" type="tel" maxlength="30" autocomplete="off" placeholder="(11) 98765-4321">
+        </label>
+        <label>E-mail
+          <input name="email" type="email" maxlength="120" autocomplete="off" placeholder="contato@bar.com.br">
+        </label>
+        <label>CNPJ ou CPF
+          <input name="documento" maxlength="30" autocomplete="off" autocapitalize="characters" placeholder="00.000.000/0000-00">
+        </label>
+        <label class="wide">Endereço
+          <input name="endereco" maxlength="200" autocomplete="off" placeholder="Rua, número, bairro, cidade">
+        </label>
+      </div>
+      <p class="muted">Trocar o login não desconecta os aparelhos, mas da próxima vez eles entram com o login novo.</p>
+      <div class="actions">
+        <button type="submit">Salvar</button>
+        <button id="editCancel" type="button" class="secondary">Cancelar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ===== Excluir um estabelecimento ===== -->
+  <dialog id="deleteDialog" aria-labelledby="deleteTitle">
+    <h2 id="deleteTitle"></h2>
+    <p class="warning">Apaga <strong>para sempre</strong> o estabelecimento e tudo dele: equipe, produtos, contas, pedidos e histórico. Só volta restaurando uma cópia de segurança do banco inteiro.</p>
+    <p id="deleteMessage" class="message" role="alert" hidden></p>
+    <form id="deleteForm">
+      <label><span>Para confirmar, digite o login <strong id="deleteLogin"></strong></span>
+        <input name="confirmacao" required autocapitalize="none" autocomplete="off">
+      </label>
+      <label>Sua senha de acesso a este painel
+        <input name="senha" type="password" required autocomplete="current-password">
+      </label>
+      <div class="actions">
+        <button type="submit" class="danger-solid">Excluir para sempre</button>
+        <button id="deleteCancel" type="button" class="secondary">Cancelar</button>
+      </div>
+    </form>
+  </dialog>
   <script src="/assets/js/plataforma.js"></script>
 </body>
 </html>

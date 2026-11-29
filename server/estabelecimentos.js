@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const Auth = require('./auth.js');
 const V = require('./validar.js');
+const Utils = require('../assets/js/utils.js');
 
 const SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
 const MANAGER_TTL_MS = 15 * 60 * 1000;
@@ -24,6 +25,58 @@ const publicInfo = (r) => ({
   criadoEm: iso(r.criado_em),
   ultimoAcesso: iso(r.ultimo_acesso)
 });
+
+/** O que o painel do dono vê: o público mais o cadastro (contato e documento). */
+const ownerInfo = (r) => ({
+  ...publicInfo(r),
+  responsavel: r.responsavel,
+  telefone: r.telefone,
+  email: r.email,
+  documento: r.documento,
+  endereco: r.endereco
+});
+
+/** Telefone com DDD (10 ou 11 números), guardado só com os números. Aceita +55 na frente. */
+function validPhone(value) {
+  let d = Utils.onlyDigits(V.text(value, { field: 'Telefone', max: 30 }));
+  if (!d) return '';
+  if (/^55\d{10,11}$/.test(d)) d = d.slice(2);
+  if (!/^[1-9]{2}\d{8,9}$/.test(d)) V.fail(400, 'Telefone: use o DDD e o número, como (11) 98765-4321.');
+  return d;
+}
+
+function validEmail(value) {
+  const email = V.text(value, { field: 'E-mail', max: 120 }).toLowerCase();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) V.fail(400, 'E-mail inválido.');
+  return email;
+}
+
+/** CPF (11 números) ou CNPJ (14, também o alfanumérico), guardado sem pontuação. */
+function validDocument(value) {
+  const doc = V.text(value, { field: 'CNPJ ou CPF', max: 30 }).toUpperCase().replace(/[\s./-]/g, '');
+  if (!doc) return '';
+  if (/^\d{11}$/.test(doc)) {
+    if (!Utils.isValidCPF(doc)) V.fail(400, 'CPF inválido.');
+  } else if (!Utils.isValidCNPJ(doc)) {
+    V.fail(400, doc.length === 14 ? 'CNPJ inválido.' : 'Digite um CPF (11 números) ou um CNPJ (14 caracteres).');
+  }
+  return doc;
+}
+
+const CONTACT = {
+  responsavel: (v) => V.text(v, { field: 'Responsável', max: 80 }),
+  telefone: validPhone,
+  email: validEmail,
+  documento: validDocument,
+  endereco: (v) => V.text(v, { field: 'Endereço', max: 200 })
+};
+
+/** Campos de cadastro enviados (os que não vieram ficam como estão, ou vazios ao criar). */
+function contactFields(body, current = {}) {
+  return Object.fromEntries(Object.entries(CONTACT).map(([name, check]) => [
+    name, body[name] === undefined ? (current[name] ?? '') : check(body[name])
+  ]));
+}
 
 // O banco não aceita o caractere nulo
 const normalizeLogin = (value) => String(value || '').replaceAll('\u0000', '').trim().toLowerCase();
@@ -126,7 +179,7 @@ function createEstablishments({ db, secret, log = () => {} }) {
   /* ---------- Dono da plataforma ---------- */
   async function list() {
     const { rows } = await db.query('SELECT * FROM estabelecimentos ORDER BY lower(nome), login');
-    return rows.map(publicInfo);
+    return rows.map(ownerInfo);
   }
 
   /** A cópia de segurança mais recente, ou null se nunca houve uma. */
@@ -136,33 +189,82 @@ function createEstablishments({ db, secret, log = () => {} }) {
   }
 
   /** Cria com senha e PIN sorteados, mostrados uma única vez. */
-  async function create({ nome, login: usuario }) {
-    const name = V.text(nome, { field: 'Nome', min: 2, max: 80 });
-    const newLogin = validLogin(usuario);
+  async function create(body) {
+    const name = V.text(body.nome, { field: 'Nome', min: 2, max: 80 });
+    const newLogin = validLogin(body.login);
+    const contact = contactFields(body);
     const senha = Auth.randomPassword();
     const pin = Auth.randomPin();
     const id = V.newId();
     try {
       await db.query(
-        'INSERT INTO estabelecimentos (id, nome, login, senha_hash, pin_hash) VALUES ($1, $2, $3, $4, $5)',
-        [id, name, newLogin, await Auth.hashPassword(senha), await Auth.hashPassword(pin)]
+        `INSERT INTO estabelecimentos
+           (id, nome, login, senha_hash, pin_hash, responsavel, telefone, email, documento, endereco)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [
+          id, name, newLogin, await Auth.hashPassword(senha), await Auth.hashPassword(pin),
+          contact.responsavel, contact.telefone, contact.email, contact.documento, contact.endereco
+        ]
       );
     } catch (e) {
       if (e.code === '23505') V.fail(409, 'Já existe um estabelecimento com esse login.');
       throw e;
     }
     log(`Estabelecimento criado: ${newLogin}`);
-    return { estabelecimento: publicInfo(await required(id)), senha, pin };
+    return { estabelecimento: ownerInfo(await required(id)), senha, pin };
   }
 
-  async function update(id, { nome, ativo }) {
+  /**
+   * Muda nome, login, situação ou cadastro; o que não vier fica como está.
+   * Trocar o login não desconecta os aparelhos (a sessão é pelo id).
+   */
+  async function update(id, body) {
+    const { nome, login: usuario, ativo } = body;
     const found = await required(id);
+    const contact = contactFields(body, found);
     const name = nome === undefined ? found.nome : V.text(nome, { field: 'Nome', min: 2, max: 80 });
+    const newLogin = usuario === undefined ? found.login : validLogin(usuario);
     if (ativo !== undefined && typeof ativo !== 'boolean') V.fail(400, 'Situação inválida.');
     const active = ativo === undefined ? found.ativo : ativo;
-    await db.query('UPDATE estabelecimentos SET nome = $2, ativo = $3 WHERE id = $1', [id, name, active]);
+    try {
+      await db.query(
+        `UPDATE estabelecimentos SET nome = $2, login = $3, ativo = $4,
+           responsavel = $5, telefone = $6, email = $7, documento = $8, endereco = $9
+         WHERE id = $1`,
+        [
+          id, name, newLogin, active,
+          contact.responsavel, contact.telefone, contact.email, contact.documento, contact.endereco
+        ]
+      );
+    } catch (e) {
+      if (e.code === '23505') V.fail(409, 'Já existe um estabelecimento com esse login.');
+      throw e;
+    }
     if (active !== found.ativo) log(`Estabelecimento ${found.login}: ${active ? 'reativado' : 'suspenso'}`);
-    return publicInfo(await required(id));
+    if (newLogin !== found.login) log(`Estabelecimento ${found.login}: login trocado para ${newLogin}`);
+    return ownerInfo(await required(id));
+  }
+
+  /**
+   * Apaga o estabelecimento e tudo dele (equipe, produtos, contas, pedidos, histórico).
+   * Não tem volta: só restaurando uma cópia de segurança do banco inteiro.
+   * `confirmacao` precisa ser o login dele, para não apagar o errado.
+   */
+  async function remove(id, confirmacao) {
+    const found = await required(id);
+    if (normalizeLogin(confirmacao) !== found.login) {
+      V.fail(400, 'Digite o login do estabelecimento para confirmar.');
+    }
+    await db.tx(async (c) => {
+      // Trava a linha: ninguém grava nele enquanto apaga
+      await c.query('SELECT id FROM estabelecimentos WHERE id = $1 FOR UPDATE', [id]);
+      for (const table of ['eventos', 'pedidos', 'comandas', 'funcionarios', 'produtos']) {
+        await c.query(`DELETE FROM ${table} WHERE estabelecimento_id = $1`, [id]);
+      }
+      await c.query('DELETE FROM estabelecimentos WHERE id = $1', [id]);
+    });
+    log(`Estabelecimento excluído pelo dono da plataforma: ${found.login}`);
+    return { ok: true };
   }
 
   async function resetPassword(id) {
@@ -193,6 +295,10 @@ function createEstablishments({ db, secret, log = () => {} }) {
           ? { token: Auth.createToken('dono', { v: version }, PLATFORM_TTL_MS, secret) }
           : null;
       },
+      /** Confere de novo a senha do dono (para ações sem volta, como excluir). */
+      checkPassword(senha) {
+        return Auth.safeEqual(String(senha || ''), password);
+      },
       isOwner(token) {
         const data = Auth.verifyToken('dono', token, secret);
         return !!data && data.v === version;
@@ -202,7 +308,7 @@ function createEstablishments({ db, secret, log = () => {} }) {
 
   return {
     publicInfo, login, fromToken, unlockManager, isManager, setPassword, setPin,
-    list, lastCopy, create, update, resetPassword, resetPin, platform
+    list, lastCopy, create, update, remove, resetPassword, resetPin, platform
   };
 }
 

@@ -21,6 +21,13 @@ const SCHEMA = [
      criado_em timestamptz NOT NULL DEFAULT now(),
      ultimo_acesso timestamptz
    )`,
+  // Cadastro do cliente da plataforma (todos opcionais). Só o painel do dono vê.
+  `ALTER TABLE estabelecimentos
+     ADD COLUMN IF NOT EXISTS responsavel text NOT NULL DEFAULT '',
+     ADD COLUMN IF NOT EXISTS telefone text NOT NULL DEFAULT '',
+     ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '',
+     ADD COLUMN IF NOT EXISTS documento text NOT NULL DEFAULT '',
+     ADD COLUMN IF NOT EXISTS endereco text NOT NULL DEFAULT ''`,
   `CREATE TABLE IF NOT EXISTS funcionarios (
      estabelecimento_id text NOT NULL REFERENCES estabelecimentos (id),
      id text NOT NULL,

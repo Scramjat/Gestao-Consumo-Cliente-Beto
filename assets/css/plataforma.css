@@ -83,12 +83,59 @@ dt { color: var(--text-muted); }
 dd { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: 1.1rem; user-select: all; overflow-wrap: anywhere; }
 
 .message { padding: 10px 14px; border-radius: 10px; background: var(--danger-soft); color: var(--danger-hover); }
+.message.is-ok { background: var(--success-soft); color: var(--text); }
 
 .copy-status { padding: 10px 14px; border-radius: 10px; border: 1px solid; }
 .copy-status.is-ok { background: var(--success-soft); border-color: var(--success); }
 .copy-status.is-warn { background: var(--warning-soft); border-color: var(--warning); }
 .copy-status.is-late { background: var(--danger-soft); border-color: var(--danger); font-weight: 600; }
 
+/* Card de cada estabelecimento: lixeira no canto, Visualizar isolado à direita */
+.item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.push-right { margin-left: auto; }
+
+/* Cadastro opcional do cliente */
+.row > .extra { grid-column: 1 / -1; }
+.extra summary { cursor: pointer; color: var(--text-muted); font-size: 0.9rem; padding: 4px 0; }
+.extra[open] summary { margin-bottom: 8px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grid2 .wide { grid-column: 1 / -1; }
+.details dd.empty { color: var(--text-muted); }
+#editForm .muted { margin: 4px 0 0; }
+button.icon {
+  display: inline-grid;
+  place-items: center;
+  min-height: 40px;
+  width: 40px;
+  padding: 0;
+  margin: -6px -6px 0 0;
+  background: transparent;
+  color: var(--text-muted);
+}
+button.icon:hover { background: var(--danger-soft); color: var(--danger-hover); }
+button.icon svg { width: 20px; height: 20px; }
+button.danger-solid { background: var(--danger); color: #fff; }
+button.danger-solid:hover { background: var(--danger-hover); }
+
+dialog {
+  width: min(480px, calc(100vw - 32px));
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+dialog h2 { overflow-wrap: anywhere; }
+dialog .actions { margin-top: 16px; }
+dialog .message { margin: 0 0 12px; }
+.details { margin-bottom: 4px; }
+.details dd { font-family: inherit; font-size: 1rem; user-select: text; }
+.details dd.note { color: var(--text-muted); font-size: 0.9rem; }
+.warning { padding: 10px 14px; border-radius: 10px; background: var(--danger-soft); color: var(--danger-hover); }
+
 @media (max-width: 600px) {
   .row { grid-template-columns: 1fr; }
+  .grid2 { grid-template-columns: 1fr; }
 }

@@ -25,7 +25,7 @@ function createRoutes({ establishments, operation, owner, limiter }) {
   const wait = () => new Promise((r) => setTimeout(r, 400));
 
   /** Confere uma senha ou PIN respeitando o limite de erros. */
-  async function guarded(rules, wrongMessage, check) {
+  async function guarded(rules, wrongMessage, check, wrongStatus = 401) {
     if (limiter.blocked(rules)) V.fail(429, TOO_MANY);
     limiter.hit(rules);
     let result;
@@ -38,7 +38,7 @@ function createRoutes({ establishments, operation, owner, limiter }) {
     }
     if (!result) {
       await wait();
-      V.fail(401, wrongMessage);
+      V.fail(wrongStatus, wrongMessage);
     }
     limiter.forgive(rules);
     return result;
@@ -81,6 +81,16 @@ function createRoutes({ establishments, operation, owner, limiter }) {
   route('PATCH', '/api/plataforma/estabelecimentos/:id', 'dono', async ({ params, body }) => ({
     estabelecimento: await establishments.update(params.id, body)
   }));
+  // Sem volta: pede de novo a senha do dono, com o mesmo limite de erros da entrada dele
+  route('DELETE', '/api/plataforma/estabelecimentos/:id', 'dono', async ({ params, body, ip }) => {
+    await guarded(
+      [[`dono:${ip}`, MAX_OWNER_PER_DEVICE], ['dono', MAX_OWNER_TOTAL]],
+      'Senha do painel incorreta.',
+      () => owner.checkPassword(body.senha),
+      403 // 401 faria a tela achar que a sessão do dono terminou
+    );
+    return establishments.remove(params.id, body.confirmacao);
+  });
   route('POST', '/api/plataforma/estabelecimentos/:id/redefinir-senha', 'dono',
     ({ params }) => establishments.resetPassword(params.id));
   route('POST', '/api/plataforma/estabelecimentos/:id/redefinir-pin', 'dono',

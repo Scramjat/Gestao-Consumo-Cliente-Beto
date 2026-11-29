@@ -1,6 +1,6 @@
 /* =========================================================
-   Painel da plataforma: criar, suspender e redefinir o acesso
-   dos estabelecimentos.
+   Painel da plataforma: criar, ver, editar, suspender, excluir e
+   redefinir o acesso dos estabelecimentos.
    A sessão vale só enquanto a aba estiver aberta. Textos vindos
    do servidor entram com textContent (nunca como HTML).
    ========================================================= */
@@ -23,7 +23,33 @@
     secretClose: $('#secretClose'),
     empty: $('#empty'),
     copyStatus: $('#copyStatus'),
-    list: $('#list')
+    list: $('#list'),
+
+    viewDialog: $('#viewDialog'),
+    viewTitle: $('#viewTitle'),
+    viewMessage: $('#viewMessage'),
+    viewDetails: $('#viewDetails'),
+    viewNome: $('#viewNome'),
+    viewLogin: $('#viewLogin'),
+    viewResponsavel: $('#viewResponsavel'),
+    viewTelefone: $('#viewTelefone'),
+    viewEmail: $('#viewEmail'),
+    viewDocumento: $('#viewDocumento'),
+    viewEndereco: $('#viewEndereco'),
+    viewSituacao: $('#viewSituacao'),
+    viewCriado: $('#viewCriado'),
+    viewAcesso: $('#viewAcesso'),
+    viewEdit: $('#viewEdit'),
+    viewClose: $('#viewClose'),
+    editForm: $('#editForm'),
+    editCancel: $('#editCancel'),
+
+    deleteDialog: $('#deleteDialog'),
+    deleteTitle: $('#deleteTitle'),
+    deleteLogin: $('#deleteLogin'),
+    deleteMessage: $('#deleteMessage'),
+    deleteForm: $('#deleteForm'),
+    deleteCancel: $('#deleteCancel')
   };
 
   const token = {
@@ -39,10 +65,15 @@
     return node;
   }
 
-  function showMessage(text) {
-    els.message.textContent = text || '';
-    els.message.hidden = !text;
-    if (text) els.message.scrollIntoView({ block: 'nearest' });
+  // Com uma janela aberta, o erro aparece dentro dela (a mensagem da página fica escondida atrás)
+  let messageBox = null;
+
+  function showMessage(text, ok = false) {
+    const box = messageBox || els.message;
+    box.textContent = text || '';
+    box.className = ok ? 'message is-ok' : 'message';
+    box.hidden = !text;
+    if (text) box.scrollIntoView({ block: 'nearest' });
   }
 
   function showSecret(title, entries) {
@@ -61,6 +92,7 @@
     els.loginView.hidden = logged;
     els.panelView.hidden = !logged;
     if (!logged) {
+      closeDialogs();
       hideSecret();
       els.list.replaceChildren();
     }
@@ -113,10 +145,156 @@
 
   const when = (value) => (value ? new Date(value).toLocaleString('pt-BR') : 'nunca');
 
+  const CONTACT = ['responsavel', 'telefone', 'email', 'documento', 'endereco'];
+
+  /** 11987654321 -> "(11) 98765-4321" */
+  function formatPhone(d) {
+    if (!d) return '';
+    const m = d.match(/^(\d{2})(\d{4,5})(\d{4})$/);
+    return m ? `(${m[1]}) ${m[2]}-${m[3]}` : d;
+  }
+
+  /** CPF 000.000.000-00, CNPJ 00.000.000/0000-00 (também o alfanumérico) */
+  function formatDocument(d) {
+    if (d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+    if (d.length === 14) return d.replace(/^(\w{2})(\w{3})(\w{3})(\w{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+    return d;
+  }
+
+  const SHOW = { telefone: formatPhone, documento: formatDocument };
+
+  function showField(dd, value) {
+    dd.textContent = value || 'Não informado';
+    dd.classList.toggle('empty', !value);
+  }
+
+  const SVG = 'http://www.w3.org/2000/svg';
+
+  /** Ícone de lixeira (desenhado aqui: a página não carrega nada de fora). */
+  function trashIcon() {
+    const svg = document.createElementNS(SVG, 'svg');
+    const attrs = {
+      viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2',
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true'
+    };
+    for (const [name, value] of Object.entries(attrs)) svg.setAttribute(name, value);
+    for (const d of ['M3 6h18', 'M8 6V4h8v2', 'M19 6l-1 14H6L5 6', 'M10 11v6', 'M14 11v6']) {
+      const path = document.createElementNS(SVG, 'path');
+      path.setAttribute('d', d);
+      svg.append(path);
+    }
+    return svg;
+  }
+
+  /* ---------- Janelas: visualizar/editar e excluir ---------- */
+  let current = null;
+
+  function openDialog(dialog, box) {
+    messageBox = box;
+    showMessage('');
+    dialog.showModal();
+  }
+
+  function closeDialogs() {
+    for (const dialog of [els.viewDialog, els.deleteDialog]) if (dialog.open) dialog.close();
+  }
+
+  function showDetails(e) {
+    current = e;
+    els.viewTitle.textContent = e.nome;
+    els.viewNome.textContent = e.nome;
+    els.viewLogin.textContent = e.login;
+    showField(els.viewResponsavel, e.responsavel);
+    showField(els.viewTelefone, formatPhone(e.telefone));
+    showField(els.viewEmail, e.email);
+    showField(els.viewDocumento, formatDocument(e.documento || ''));
+    showField(els.viewEndereco, e.endereco);
+    els.viewSituacao.textContent = e.ativo ? 'Ativo' : 'Suspenso';
+    els.viewCriado.textContent = when(e.criadoEm);
+    els.viewAcesso.textContent = when(e.ultimoAcesso);
+    els.viewDetails.hidden = false;
+    els.editForm.hidden = true;
+  }
+
+  function openView(e) {
+    showDetails(e);
+    openDialog(els.viewDialog, els.viewMessage);
+  }
+
+  function openDelete(e) {
+    current = e;
+    els.deleteForm.reset();
+    els.deleteTitle.textContent = `Excluir ${e.nome}?`;
+    els.deleteLogin.textContent = e.login;
+    openDialog(els.deleteDialog, els.deleteMessage);
+  }
+
+  // O evento "close" chega depois: só limpa o que é desta janela, não o da que abriu em seguida
+  els.viewDialog.addEventListener('close', () => {
+    if (messageBox === els.viewMessage) messageBox = null;
+  });
+  els.deleteDialog.addEventListener('close', () => {
+    if (messageBox === els.deleteMessage) messageBox = null;
+    els.deleteForm.reset();
+  });
+
+  els.viewClose.addEventListener('click', () => els.viewDialog.close());
+  els.deleteCancel.addEventListener('click', () => els.deleteDialog.close());
+
+  els.viewEdit.addEventListener('click', () => {
+    els.editForm.elements.nome.value = current.nome;
+    els.editForm.elements.login.value = current.login;
+    for (const name of CONTACT) {
+      els.editForm.elements[name].value = (SHOW[name] || String)(current[name] || '');
+    }
+    els.viewDetails.hidden = true;
+    els.editForm.hidden = false;
+    showMessage('');
+    els.editForm.elements.nome.focus();
+  });
+
+  els.editCancel.addEventListener('click', () => {
+    showMessage('');
+    showDetails(current);
+  });
+
+  els.editForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    run(event.submitter, async () => {
+      const r = await api('PATCH', `${BASE}/${current.id}`, Object.fromEntries(new FormData(els.editForm)));
+      showDetails(r.estabelecimento);
+      await load();
+    });
+  });
+
+  els.deleteForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    run(event.submitter, async () => {
+      const { confirmacao, senha } = Object.fromEntries(new FormData(els.deleteForm));
+      if (confirmacao.trim().toLowerCase() !== current.login) throw new Error('O login digitado não confere.');
+      const { nome } = current;
+      await api('DELETE', `${BASE}/${current.id}`, { confirmacao, senha });
+      els.deleteDialog.close();
+      hideSecret();
+      await load();
+      showMessage(`"${nome}" foi excluído.`, true);
+    });
+  });
+
   function item(e) {
     const li = el('li');
     const title = el('h3', e.nome);
     if (!e.ativo) title.append(el('span', 'Suspenso', 'badge'));
+
+    const remove = el('button', '', 'icon');
+    remove.type = 'button';
+    remove.title = 'Excluir';
+    remove.setAttribute('aria-label', `Excluir ${e.nome}`);
+    remove.append(trashIcon());
+    remove.addEventListener('click', () => openDelete(e));
+
+    const head = el('div', '', 'item-head');
+    head.append(title, remove);
 
     const actions = el('div', '', 'actions');
     actions.append(
@@ -136,8 +314,12 @@
         await load();
       })
     );
+    const view = el('button', 'Visualizar', 'secondary push-right');
+    view.type = 'button';
+    view.addEventListener('click', () => openView(e));
+    actions.append(view);
 
-    li.append(title, el('p', `Login: ${e.login} · Último acesso: ${when(e.ultimoAcesso)}`, 'muted'), actions);
+    li.append(head, el('p', `Login: ${e.login} · Último acesso: ${when(e.ultimoAcesso)}`, 'muted'), actions);
     return li;
   }
 

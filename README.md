@@ -19,11 +19,14 @@ Os aparelhos se atualizam sozinhos a cada 4 segundos. O sistema precisa de inter
 
 | Quem | Como entra | O que faz |
 |---|---|---|
-| Dono da plataforma | `/plataforma`, com a senha definida no servidor | Cria, suspende e reativa estabelecimentos; gera nova senha ou PIN |
+| Dono da plataforma | `/plataforma`, com a senha definida no servidor | Cria, vê, edita (nome e login), suspende, reativa e exclui estabelecimentos; gera nova senha ou PIN |
 | Estabelecimento (todos os aparelhos) | Login e senha do estabelecimento | Abre contas, lança e cancela pedidos, encerra e reabre |
 | Gerente | PIN de 6 números, além do login | Equipe, produtos e preços, histórico de faturamento, troca de senha e PIN |
 
 - Ao criar um estabelecimento, a senha e o PIN aparecem **uma única vez**. O banco guarda só o hash: ninguém consegue ver, apenas gerar outro.
+- Cadastro do cliente, **opcional**, ao criar ou em **Editar**: responsável, telefone ou WhatsApp, e-mail, CNPJ ou CPF (confere os dígitos, inclusive do CNPJ alfanumérico) e endereço. Só o painel do dono vê; os aparelhos do bar não recebem.
+- **Visualizar** mostra nome, login, cadastro, situação, criação e último acesso. A senha e o PIN não aparecem (não há como vê-los); em **Editar** dá para trocar o nome e o login. Trocar o login não desconecta os aparelhos.
+- **Excluir** (lixeira) apaga o estabelecimento e **todos** os dados dele, sem volta (só restaurando uma cópia do banco inteiro). Pede o login dele e a senha do dono; os erros dessa senha contam no mesmo limite da entrada do dono.
 - A sessão do estabelecimento dura 30 dias. Trocar a senha desconecta todos os aparelhos. Suspender corta o acesso na hora.
 - A liberação do PIN dura 15 minutos.
 - Erros de senha e de PIN são limitados a cada 10 minutos. O PIN bloqueia depois de 5 erros. Quem souber o login de um estabelecimento consegue, errando de propósito de vários lugares, bloquear **novas entradas** nele por 10 minutos (aparelhos já conectados continuam).
