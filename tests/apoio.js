@@ -37,14 +37,13 @@ async function startApp(options = {}) {
   }
   await boot();
 
-  async function call(method, path, { token, manager, body, raw, headers = {} } = {}) {
+  async function call(method, path, { token, body, raw, headers = {} } = {}) {
     const sent = raw !== undefined ? raw : body && JSON.stringify(body);
     const res = await fetch(base + path, {
       method,
       headers: {
         ...(sent ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(manager ? { 'X-Gerencia': manager } : {}),
         ...headers
       },
       body: sent || undefined
@@ -64,20 +63,31 @@ async function startApp(options = {}) {
 
   const ownerToken = async () => (await ok('POST', '/api/plataforma/login', { body: OWNER })).token;
 
-  /** Cria um estabelecimento, entra, libera a gerência e cadastra a equipe. */
+  /**
+   * Cria um estabelecimento com o dono (admin) e entra com ele. Cadastra a
+   * equipe (colaboradores, sem admin), cada um com login próprio, e entra com
+   * cada um: `employees[i].token` age em nome daquela pessoa.
+   */
   async function newEstablishment(login, names = ['Ana', 'Bruno']) {
     const owner = await ownerToken();
+    const senha = `senha-${login}`;
     const created = await ok('POST', '/api/plataforma/estabelecimentos', {
-      token: owner, body: { nome: `Bar ${login}`, login }
+      token: owner, body: { nome: `Bar ${login}`, login, senha }
     });
-    const { token } = await ok('POST', '/api/login', { body: { usuario: login, senha: created.senha } });
-    const { gerencia } = await ok('POST', '/api/gerencia', { token, body: { pin: created.pin } });
-    const auth = { token, manager: gerencia };
+    const entrada = await ok('POST', '/api/login', { body: { usuario: login, senha } });
+    const auth = { token: entrada.token };
     const employees = [];
-    for (const nome of names) {
-      employees.push((await ok('POST', '/api/funcionarios', { ...auth, body: { id: crypto.randomUUID(), nome } })).funcionario);
+    for (const [i, nome] of names.entries()) {
+      const user = { login: `${login}-f${i + 1}`, senha: 'senha-func' };
+      const { funcionario } = await ok('POST', '/api/funcionarios', {
+        ...auth, body: { id: crypto.randomUUID(), nome, login: user.login, senha: user.senha }
+      });
+      const { token } = await ok('POST', '/api/login', { body: { usuario: user.login, senha: user.senha } });
+      employees.push({ ...funcionario, ...user, token });
     }
-    return { id: created.estabelecimento.id, login, senha: created.senha, pin: created.pin, token, auth, employees };
+    return {
+      id: created.estabelecimento.id, login, senha, token: entrada.token, dono: entrada.usuario, auth, employees
+    };
   }
 
   return {

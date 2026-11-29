@@ -1,16 +1,16 @@
 # Comanda — controle de consumo para bares e restaurantes (SaaS)
 
-Cada estabelecimento tem o próprio login, a própria equipe, os próprios preços e as próprias contas de clientes. Cada mesa tem um garçom responsável e cada pedido guarda quem o lançou.
+Cada estabelecimento tem a própria equipe (cada pessoa com o próprio login), os próprios preços e as próprias contas de clientes. Cada mesa tem um garçom responsável e cada pedido guarda quem o lançou.
 
 > **Em construção (branch `saas`). Antes de usar com clientes reais:** configure a [cópia de segurança](#cópia-de-segurança) e veja [o que falta](#o-que-falta).
 
 ## Como usar
 
-1. O dono da plataforma cria o estabelecimento em `/plataforma` e entrega login, senha e PIN.
-2. O estabelecimento entra em `/` no tablet ou celular. Em **Gerência** (cadeado, com o PIN), cadastra a equipe, os produtos e os preços.
-3. Quem for atender escolhe o próprio nome em **Atendendo**, no topo. A escolha fica no aparelho até trocarem.
+1. A plataforma cria o estabelecimento em `/plataforma`, com o **login e a senha do dono** do bar (escolhidos por ela).
+2. O dono entra em `/` no tablet ou celular. Ele é **administrador**: em **Administração** (cadeado, só aparece para admin) cadastra a equipe, os produtos e os preços.
+3. Cada pessoa da equipe recebe **login e senha próprios** e entra com eles. Os pedidos saem no nome de quem está logado. Num aparelho compartilhado, quem for usar sai (botão **Sair**) e entra com o próprio login.
 4. **Novo cliente** abre a conta, com mesa, CPF (opcional) e garçom responsável. O responsável pode ser trocado em **Editar**.
-5. **+ Consumo** lança o pedido no nome de quem está atendendo. **+** lança mais um; **−** cancela uma unidade do pedido mais recente.
+5. **+ Consumo** lança o pedido no nome de quem está logado. **+** lança mais um; **−** cancela uma unidade do pedido mais recente.
 6. **Encerrar** mostra a conta e pede a forma de pagamento: PIX, crédito, débito ou dinheiro (uma por conta; o sistema não calcula troco nem faz fechamento de caixa). As encerradas ficam em **Concluídos** por 24 horas e podem ser reabertas.
 
 Os aparelhos se atualizam sozinhos a cada 4 segundos. O sistema precisa de internet: sem resposta do servidor, aparece uma faixa vermelha e **nada novo é salvo**; o pedido que falhou continua na janela para tentar de novo.
@@ -19,22 +19,29 @@ Os aparelhos se atualizam sozinhos a cada 4 segundos. O sistema precisa de inter
 
 | Quem | Como entra | O que faz |
 |---|---|---|
-| Dono da plataforma | `/plataforma`, com a senha definida no servidor | Cria, vê, edita (nome e login), suspende, reativa e exclui estabelecimentos; gera nova senha ou PIN |
-| Estabelecimento (todos os aparelhos) | Login e senha do estabelecimento | Abre contas, lança e cancela pedidos, encerra e reabre |
-| Gerente | PIN de 6 números, além do login | Equipe, produtos e preços, histórico de faturamento, troca de senha e PIN |
+| Plataforma (você) | `/plataforma`, com a senha definida no servidor | Cria, vê, edita, suspende, reativa e exclui bares; vê e troca a senha do dono de cada bar |
+| Administrador do bar (o dono e quem ele promover) | `/`, com o próprio login e senha | Tudo do dia a dia, mais **Administração**: usuários (com as senhas), produtos e preços, relatórios |
+| Colaborador | `/`, com o próprio login e senha | Abre contas, lança e cancela pedidos, encerra e reabre; troca a própria senha |
 
-- Ao criar um estabelecimento, a senha e o PIN aparecem **uma única vez**. O banco guarda só o hash: ninguém consegue ver, apenas gerar outro.
-- Cadastro do cliente, **opcional**, ao criar ou em **Editar**: responsável, telefone ou WhatsApp, e-mail, CNPJ ou CPF (confere os dígitos, inclusive do CNPJ alfanumérico) e endereço. Só o painel do dono vê; os aparelhos do bar não recebem.
-- **Visualizar** mostra nome, login, cadastro, situação, criação e último acesso. A senha e o PIN não aparecem (não há como vê-los); em **Editar** dá para trocar o nome e o login. Trocar o login não desconecta os aparelhos.
-- **Excluir** (lixeira) apaga o estabelecimento e **todos** os dados dele, sem volta (só restaurando uma cópia do banco inteiro). Pede o login dele e a senha do dono; os erros dessa senha contam no mesmo limite da entrada do dono.
-- A sessão do estabelecimento dura 30 dias. Trocar a senha desconecta todos os aparelhos. Suspender corta o acesso na hora.
-- A liberação do PIN dura 15 minutos.
-- Erros de senha e de PIN são limitados a cada 10 minutos. O PIN bloqueia depois de 5 erros. Quem souber o login de um estabelecimento consegue, errando de propósito de vários lugares, bloquear **novas entradas** nele por 10 minutos (aparelhos já conectados continuam).
-- O login é de toda a equipe, então o garçom é **escolhido** no aparelho, sem senha própria.
+- O **login é único entre todos os bares**. Se "joao" já existir, escolha outro (ex.: `joao.beto`).
+- Senhas com **6 caracteres ou mais**. Cada um troca a própria em **Minha conta** (o nome no topo).
+- Um admin tem **o mesmo poder do dono**: cria usuários, promove outros a admin, vê e troca as senhas de todos. Ninguém consegue desativar nem tirar o admin **do dono** (nem de si mesmo).
+- **Usuários** mostra, para o admin, o login e a senha de cada um (escondida até clicar em **Mostrar**) e quem está **online agora** (atividade nos últimos 3 minutos).
+- As senhas ficam com hash (para conferir a entrada) e **criptografadas** (para o admin e a plataforma verem). A chave sai do `SESSION_SECRET`, que não fica no banco nem nas cópias: quem tiver só o banco não lê as senhas. Se o `SESSION_SECRET` mudar, as entradas continuam funcionando, mas as senhas deixam de aparecer até serem trocadas.
+- Trocar a senha de alguém desconecta os aparelhos dessa pessoa. Desativar corta o acesso na hora. Suspender o bar corta o acesso de todos.
+- A sessão dura 30 dias. Erros de senha são limitados a cada 10 minutos. Quem souber um login consegue, errando de propósito de vários lugares, bloquear **novas entradas** nele por 10 minutos (aparelhos já conectados continuam).
+- **Bares da versão anterior** (login único do bar e PIN): ao ligar o servidor, o login do bar vira o usuário **dono** (admin), com a mesma senha. A senha antiga não aparece para ninguém até ser trocada. Os funcionários antigos ficam **sem acesso** até um admin dar login e senha a eles. O PIN deixa de existir.
 
-## Relatórios (gerência)
+### Painel da plataforma
 
-Em **Gerência → Relatórios**, com o PIN: métricas e planilha do Excel de **Hoje, 24 horas, 7 dias, 30 dias ou 12 meses**. A tela se atualiza a cada minuto. Quando a liberação do PIN vence (15 minutos), o relatório fecha e o PIN é pedido de novo.
+- Ao criar um bar, você define o **login e a senha do dono**.
+- Cadastro do cliente, **opcional**, ao criar ou em **Editar**: responsável, telefone ou WhatsApp, e-mail, CNPJ ou CPF (confere os dígitos, inclusive do CNPJ alfanumérico) e endereço. Só a plataforma vê; os aparelhos do bar não recebem.
+- **Visualizar** mostra o cadastro, o login e a **senha do dono** (escondida até clicar em **Mostrar**) e deixa **trocar a senha** dele (suporte, quando ele esquecer). Trocar desconecta só os aparelhos do dono. Em **Editar** dá para trocar o nome e o login do dono.
+- **Excluir** (lixeira) apaga o estabelecimento e **todos** os dados dele, sem volta (só restaurando uma cópia do banco inteiro). Pede o login do dono e a senha da plataforma; os erros dessa senha contam no mesmo limite da entrada da plataforma.
+
+## Relatórios (administradores)
+
+Em **Administração → Relatórios**: métricas e planilha do Excel de **Hoje, 24 horas, 7 dias, 30 dias ou 12 meses**. A tela se atualiza a cada minuto.
 
 O quadro **Por garçom** separa duas contas:
 
@@ -50,12 +57,12 @@ O quadro **Por garçom** separa duas contas:
 
 ### Conferência
 
-Reabrir comanda e cancelar itens **não pedem PIN**. Para o gerente conferir depois:
+Reabrir comanda e cancelar itens podem ser feitos por qualquer colaborador. Para o administrador conferir depois:
 
 - **Comandas reabertas:** quem reabriu, quando, o valor e a forma de antes, o valor e a forma do encerramento seguinte e quem encerrou. Ficam destacadas as que passaram a registrar **menos do que o pago** e as que foram **excluídas** antes de um novo encerramento.
 - **Cancelamentos:** quem cancelou, quando, o produto, a quantidade e a comanda.
 
-Continuam aparecendo mesmo que a comanda seja excluída. O período vale para o horário da reabertura ou do cancelamento. Um destaque **não prova** irregularidade (pode ser a correção de um erro), e o nome é o escolhido no aparelho, sem senha por garçom. Uma comanda "ainda aberta" não é destacada: confira antes de fechar o dia. A tela mostra os 200 registros mais recentes de cada quadro; a planilha traz todos do período.
+Continuam aparecendo mesmo que a comanda seja excluída. O período vale para o horário da reabertura ou do cancelamento. Um destaque **não prova** irregularidade (pode ser a correção de um erro), e o nome é o de quem estava logado. Uma comanda "ainda aberta" não é destacada: confira antes de fechar o dia. A tela mostra os 200 registros mais recentes de cada quadro; a planilha traz todos do período.
 
 A planilha tem as abas **Garçons**, **Contas** (responsável, quem lançou, quem encerrou, pagamento), **Pedidos** (data, hora e quem lançou), **Produtos**, **Reaberturas** e **Cancelamentos**, no mesmo período da tela.
 
@@ -112,7 +119,7 @@ node scripts/backup.js restaurar "CAMINHO-DO-ARQUIVO"
 ```
 
 4. No Render, troque `DATABASE_URL` para o banco restaurado. Troque também no `backup.env` e apague o `DESTINO_URL`.
-5. Tudo volta ao momento da cópia, **inclusive senhas, PINs e suspensões**. Refaça no painel o que mudou depois (quem foi suspenso e quem trocou de senha por segurança).
+5. Tudo volta ao momento da cópia, **inclusive senhas e suspensões**. Refaça no painel o que mudou depois (quem foi suspenso e quem trocou de senha por segurança).
 
 O que foi lançado **depois da última cópia se perde**: com uma cópia por dia, pode ser quase um dia de movimento. A restauração é do banco inteiro; não há opção de recuperar um só estabelecimento.
 
@@ -154,8 +161,8 @@ npm test
 
 As rotas e o nível de acesso de cada uma estão em `server/rotas.js`.
 
-- Sessão do estabelecimento: `Authorization: Bearer <token>`. Gerência: também `X-Gerencia: <liberação>`.
-- Nas ações do dia a dia, `garcomId` diz quem está atendendo.
+- Sessão de cada usuário: `Authorization: Bearer <token>`. Rotas de admin respondem 403 com `semPermissao: true` para quem não é admin.
+- Nas ações do dia a dia, quem fez é sempre o usuário logado (o `garcomId` mandado é ignorado).
 - Ao criar funcionário, produto, conta, pedido ou cancelamento, o aparelho manda um `id` próprio (ex.: `crypto.randomUUID()`). Reenviar o mesmo `id` não grava duas vezes.
 - Para encerrar, o aparelho manda o total que mostrou (`totalEsperadoCentavos`). Se a conta mudou, o servidor recusa.
 - `GET /api/dados?revisao=N` responde `semMudancas` quando nada mudou desde a revisão `N`.
@@ -184,7 +191,8 @@ sw.js                   desliga o modo sem internet da versão anterior
 server/
   server.js             liga o servidor, entrega as telas, confere o acesso
   rotas.js              rotas da API e limites de tentativas
-  estabelecimentos.js   login, PIN e ações do dono
+  estabelecimentos.js   entrada de cada usuário, migração e ações da plataforma
+  usuarios.js           login, senha (hash e criptografada) e o que o admin vê
   auditoria.js          cancelamentos e reaberturas para a gerência
   operacao.js           equipe, produtos, contas e pedidos
   db.js                 tabelas e transações
@@ -192,12 +200,12 @@ server/
   validar.js            erros e conferência dos dados recebidos
 assets/js/
   api.js                sessão e chamadas ao servidor
-  store.js              dados na tela, atualização e quem está atendendo
+  store.js              dados na tela, atualização e quem está logado
   app.js                contas, pedidos, encerramento e login
   ui.js                 janelas, avisos e cards
-  waiter.js             escolha de quem está atendendo
+  waiter.js             Minha conta: quem está logado e troca da própria senha
   prices.js             consulta de preços
-  manage.js             gerência: equipe, produtos, senha e PIN
+  manage.js             administração: usuários, produtos e relatórios
   reports.js            relatórios: busca os dados, período e download
   metrics.js            indicadores, gráficos e tabelas
   excel.js              planilha .xlsx

@@ -2,11 +2,11 @@
    Rotas da API e o nível de acesso de cada uma
      publico  ninguém precisa entrar
      dono     dono da plataforma
-     equipe   estabelecimento logado (qualquer aparelho dele)
-     gerencia estabelecimento logado + PIN do gerente
+     equipe   qualquer usuário logado do bar
+     admin    usuário logado que é administrador do bar
 
-   Nas ações da operação, o aparelho manda em `garcomId` quem
-   está atendendo.
+   Nas ações da operação, quem fez é sempre o usuário logado
+   (o `garcomId` mandado pelo aparelho é ignorado).
    ========================================================= */
 
 const V = require('./validar.js');
@@ -15,7 +15,6 @@ const V = require('./validar.js');
 const MAX_PER_DEVICE_AND_LOGIN = 8;
 const MAX_PER_DEVICE = 30;
 const MAX_PER_LOGIN = 50;
-const MAX_PIN = 5;
 const MAX_OWNER_PER_DEVICE = 5;
 const MAX_OWNER_TOTAL = 30;
 
@@ -24,7 +23,7 @@ const TOO_MANY = 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
 function createRoutes({ establishments, operation, owner, limiter }) {
   const wait = () => new Promise((r) => setTimeout(r, 400));
 
-  /** Confere uma senha ou PIN respeitando o limite de erros. */
+  /** Confere uma senha respeitando o limite de erros. */
   async function guarded(rules, wrongMessage, check, wrongStatus = 401) {
     if (limiter.blocked(rules)) V.fail(429, TOO_MANY);
     limiter.hit(rules);
@@ -91,54 +90,56 @@ function createRoutes({ establishments, operation, owner, limiter }) {
     );
     return establishments.remove(params.id, body.confirmacao);
   });
-  route('POST', '/api/plataforma/estabelecimentos/:id/redefinir-senha', 'dono',
-    ({ params }) => establishments.resetPassword(params.id));
-  route('POST', '/api/plataforma/estabelecimentos/:id/redefinir-pin', 'dono',
-    ({ params }) => establishments.resetPin(params.id));
+  route('GET', '/api/plataforma/estabelecimentos/:id', 'dono', ({ params }) => establishments.details(params.id));
+  route('PUT', '/api/plataforma/estabelecimentos/:id/senha', 'dono',
+    ({ params, body }) => establishments.setOwnerPassword(params.id, body.senha));
 
-  /* ---------- Equipe ---------- */
-  route('GET', '/api/sessao', 'equipe', ({ est }) => ({ estabelecimento: establishments.publicInfo(est) }));
+  /* ---------- Equipe (qualquer usuário logado) ---------- */
+  route('GET', '/api/sessao', 'equipe', ({ est, user }) => ({
+    estabelecimento: establishments.publicInfo(est),
+    usuario: { id: user.id, nome: user.nome, login: user.login, admin: user.admin, dono: est.dono_id === user.id }
+  }));
 
   route('GET', '/api/dados', 'equipe', ({ est, query }) => {
     const since = query.get('revisao');
     return operation.data(est.id, /^\d{1,15}$/.test(since || '') ? Number(since) : null);
   });
 
-  route('POST', '/api/gerencia', 'equipe', ({ est, body }) => guarded(
-    [[`pin:${est.id}`, MAX_PIN]],
-    'PIN incorreto.',
-    () => establishments.unlockManager(est, body.pin)
-  ));
+  route('PUT', '/api/minha-senha', 'equipe', ({ est, user, body }) => establishments.setOwnPassword(est, user, body.senha));
 
-  route('POST', '/api/comandas', 'equipe', ({ est, body }) => operation.openTab(est.id, body));
-  route('PATCH', '/api/comandas/:id', 'equipe', ({ est, params, body }) => operation.updateTab(est.id, params.id, body));
-  route('DELETE', '/api/comandas/:id', 'equipe', ({ est, params, body }) => operation.removeTab(est.id, params.id, body));
+  // Quem fez a ação é sempre quem está logado
+  const as = (user, body) => ({ ...body, garcomId: user.id });
+  route('POST', '/api/comandas', 'equipe', ({ est, user, body }) => operation.openTab(est.id, as(user, body)));
+  route('PATCH', '/api/comandas/:id', 'equipe',
+    ({ est, user, params, body }) => operation.updateTab(est.id, params.id, as(user, body)));
+  route('DELETE', '/api/comandas/:id', 'equipe',
+    ({ est, user, params, body }) => operation.removeTab(est.id, params.id, as(user, body)));
   route('POST', '/api/comandas/:id/pedidos', 'equipe',
-    ({ est, params, body }) => operation.addOrder(est.id, params.id, body));
+    ({ est, user, params, body }) => operation.addOrder(est.id, params.id, as(user, body)));
   route('POST', '/api/comandas/:id/pedidos/:pedido/cancelar', 'equipe',
-    ({ est, params, body }) => operation.cancelOrder(est.id, params.id, params.pedido, body));
+    ({ est, user, params, body }) => operation.cancelOrder(est.id, params.id, params.pedido, as(user, body)));
   route('POST', '/api/comandas/:id/encerrar', 'equipe',
-    ({ est, params, body }) => operation.closeTab(est.id, params.id, body));
+    ({ est, user, params, body }) => operation.closeTab(est.id, params.id, as(user, body)));
   route('POST', '/api/comandas/:id/reabrir', 'equipe',
-    ({ est, params, body }) => operation.reopenTab(est.id, params.id, body));
+    ({ est, user, params, body }) => operation.reopenTab(est.id, params.id, as(user, body)));
 
-  /* ---------- Gerência ---------- */
-  route('POST', '/api/funcionarios', 'gerencia', ({ est, body }) => operation.addEmployee(est.id, body));
-  route('PATCH', '/api/funcionarios/:id', 'gerencia',
-    ({ est, params, body }) => operation.updateEmployee(est.id, params.id, body));
-
-  route('POST', '/api/produtos', 'gerencia', ({ est, body }) => operation.addProduct(est.id, body));
-  route('PATCH', '/api/produtos/:id', 'gerencia',
-    ({ est, params, body }) => operation.updateProduct(est.id, params.id, body));
-  route('DELETE', '/api/produtos/:id', 'gerencia', ({ est, params }) => operation.removeProduct(est.id, params.id));
-
-  route('GET', '/api/gerencia/historico', 'gerencia',
-    ({ est, query }) => operation.history(est.id, query.get('de'), query.get('ate'), query.get('abertas') === '1'));
-  route('PUT', '/api/gerencia/senha', 'gerencia', ({ est, body }) => establishments.setPassword(est.id, body.senha));
-  route('PUT', '/api/gerencia/pin', 'gerencia', ({ est, body }) => {
-    limiter.clear(`pin:${est.id}`);
-    return establishments.setPin(est.id, body.pin);
+  /* ---------- Administradores do bar ---------- */
+  route('GET', '/api/usuarios', 'admin', ({ est }) => operation.listUsers(est.id));
+  route('POST', '/api/funcionarios', 'admin', ({ est, body }) => operation.addEmployee(est.id, body));
+  route('PATCH', '/api/funcionarios/:id', 'admin', async ({ est, user, params, body }) => {
+    const result = await operation.updateEmployee(est.id, params.id, body, user.id);
+    // Trocou a própria senha: a sessão antiga caiu, então devolve uma nova
+    if (params.id === user.id && body.senha !== undefined) result.token = await establishments.freshToken(est, user.id);
+    return result;
   });
+
+  route('POST', '/api/produtos', 'admin', ({ est, body }) => operation.addProduct(est.id, body));
+  route('PATCH', '/api/produtos/:id', 'admin',
+    ({ est, params, body }) => operation.updateProduct(est.id, params.id, body));
+  route('DELETE', '/api/produtos/:id', 'admin', ({ est, params }) => operation.removeProduct(est.id, params.id));
+
+  route('GET', '/api/gerencia/historico', 'admin',
+    ({ est, query }) => operation.history(est.id, query.get('de'), query.get('ate'), query.get('abertas') === '1'));
 
   return routes;
 }

@@ -28,7 +28,12 @@ header h1 { margin: 0; }
 .card--secret { border-color: var(--primary); background: var(--primary-soft); }
 
 form { display: grid; gap: 12px; }
-.row { grid-template-columns: 1fr 1fr auto; align-items: end; }
+.row { grid-template-columns: 1fr 1fr 1fr auto; align-items: end; }
+.row > .wide-row { grid-column: 1 / -1; margin: 0; }
+.inline-form { grid-template-columns: 1fr auto; align-items: end; margin-top: 12px; }
+.secret { font-family: ui-monospace, Consolas, monospace; user-select: all; }
+button.link { min-height: 0; padding: 0 4px; background: none; color: var(--primary-hover); text-decoration: underline; font-weight: 600; }
+button.link:hover { background: none; }
 label { display: grid; gap: 4px; font-size: 0.9rem; color: var(--text-muted); }
 
 input {

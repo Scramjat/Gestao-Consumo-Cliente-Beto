@@ -1,7 +1,10 @@
 /* =========================================================
    Segurança: senhas, sessão e limite de tentativas
-   Senhas e PINs são guardados só como HASH (scrypt), que não dá
-   para desfazer. Ninguém consegue ver uma senha: só criar outra.
+   A entrada confere a senha pelo HASH (scrypt), que não dá para
+   desfazer. Para o admin do bar e o dono da plataforma poderem
+   VER a senha (suporte), ela também fica criptografada (AES-GCM)
+   com uma chave tirada do SESSION_SECRET, que não está no banco
+   nem nas cópias de segurança.
    ========================================================= */
 
 const crypto = require('crypto');
@@ -24,20 +27,28 @@ async function verifyPassword(password, stored) {
   return key.length === expected.length && crypto.timingSafeEqual(key, expected);
 }
 
-/* ---------- Senhas geradas ---------- */
-// Sem letras e números que se confundem (0/o, 1/l/i)
-const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+/* ---------- Senha que dá para ver (criptografada) ---------- */
+const cipherKey = (secret) => Buffer.from(crypto.hkdfSync('sha256', String(secret), '', 'comanda:senhas', 32));
 
-const randomPassword = (length = 12) =>
-  Array.from({ length }, () => ALPHABET[crypto.randomInt(ALPHABET.length)]).join('');
+/** "v1$iv$tag$texto", tudo em base64. */
+function encrypt(text, secret) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', cipherKey(secret), iv);
+  const data = Buffer.concat([cipher.update(String(text), 'utf8'), cipher.final()]);
+  return ['v1', iv, cipher.getAuthTag(), data].map((p) => (typeof p === 'string' ? p : p.toString('base64'))).join('$');
+}
 
-/** PIN de 6 números que não seja uma sequência óbvia. */
-const isWeakPin = (pin) => /^(\d)\1{5}$/.test(pin) || '01234567890'.includes(pin) || '09876543210'.includes(pin);
-
-function randomPin() {
-  let pin;
-  do pin = String(crypto.randomInt(1000000)).padStart(6, '0'); while (isWeakPin(pin));
-  return pin;
+/** A senha, ou null se não houver (ou se o SESSION_SECRET mudou). */
+function decrypt(stored, secret) {
+  const [version, iv, tag, data] = String(stored || '').split('$');
+  if (version !== 'v1' || !iv || !tag || !data) return null;
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', cipherKey(secret), Buffer.from(iv, 'base64'));
+    decipher.setAuthTag(Buffer.from(tag, 'base64'));
+    return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
 }
 
 /* ---------- Sessão (token assinado) ---------- */
@@ -105,6 +116,6 @@ const digest = (value) => crypto.createHash('sha256').update(String(value)).dige
 const safeEqual = (a, b) => crypto.timingSafeEqual(digest(a), digest(b));
 
 module.exports = {
-  hashPassword, verifyPassword, randomPassword, randomPin, isWeakPin,
+  hashPassword, verifyPassword, encrypt, decrypt,
   createToken, verifyToken, createLimiter, safeEqual
 };

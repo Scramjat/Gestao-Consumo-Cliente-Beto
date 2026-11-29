@@ -89,7 +89,7 @@ test('restaura tudo igual, e o sistema funciona em cima do banco restaurado', as
   const original = await dumpRows(app.databaseUrl);
   const target = await emptyDatabase();
   const counts = await copy.restore({ file: made.file, password: PASSWORD, databaseUrl: target, pgBin });
-  assert.deepEqual(counts, { comandas: 1, copias: 0, estabelecimentos: 1, eventos: 1, funcionarios: 2, pedidos: 1, produtos: 1 });
+  assert.deepEqual(counts, { comandas: 1, copias: 0, estabelecimentos: 1, eventos: 1, funcionarios: 3, pedidos: 1, produtos: 1 });
   assert.deepEqual(await dumpRows(target), original);
 
   const restored = await createApp({ pool: new Pool({ connectionString: target }), secret: 'x'.repeat(40) });
@@ -101,7 +101,7 @@ test('restaura tudo igual, e o sistema funciona em cima do banco restaurado', as
     })).json();
     const data = await (await fetch(`${base}/api/dados`, { headers: { Authorization: `Bearer ${login.token}` } })).json();
     assert.equal(data.comandas[0].pagamento.totalCentavos, 8550);
-    assert.deepEqual(data.funcionarios.map((f) => f.nome).sort(), ['José d\'Ávila', 'Zoë 🍺'].sort());
+    assert.deepEqual(data.funcionarios.map((f) => f.nome).sort(), ['Dono', 'José d\'Ávila', 'Zoë 🍺'].sort());
   } finally {
     await restored.close();
   }

@@ -37,24 +37,20 @@
       <!-- Situação da cópia de segurança -->
       <p id="copyStatus" class="copy-status" role="status" hidden></p>
 
-      <!-- Senha e PIN gerados: aparecem só uma vez -->
-      <section id="secretBox" class="card card--secret" hidden>
-        <h2 id="secretTitle"></h2>
-        <dl id="secretList"></dl>
-        <p>Anote agora e entregue ao cliente. Depois de fechar, não dá para ver de novo: só gerar outro.</p>
-        <button id="secretClose" type="button">Já anotei</button>
-      </section>
-
       <section class="card">
         <h2>Novo estabelecimento</h2>
         <form id="createForm" class="row">
           <label>Nome
             <input name="nome" minlength="2" maxlength="80" required placeholder="Ex.: Bar do Beto">
           </label>
-          <label>Login
-            <input name="login" minlength="3" maxlength="40" required autocapitalize="none" autocomplete="off" placeholder="Ex.: bar-do-beto">
+          <label>Login do dono
+            <input name="login" minlength="3" maxlength="40" required autocapitalize="none" autocomplete="off" placeholder="Ex.: beto">
+          </label>
+          <label>Senha do dono
+            <input name="senha" type="text" minlength="6" maxlength="64" required autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="6 ou mais caracteres">
           </label>
           <button type="submit">Criar</button>
+          <p class="muted wide-row">O dono entra com esse login e essa senha e já é administrador do bar: cadastra a equipe e outros administradores.</p>
           <details class="extra">
             <summary>Cadastro do cliente (opcional)</summary>
             <div class="grid2">
@@ -91,18 +87,24 @@
     <div id="viewDetails">
       <dl class="details">
         <dt>Nome</dt><dd id="viewNome"></dd>
-        <dt>Login</dt><dd id="viewLogin"></dd>
+        <dt>Login do dono</dt><dd id="viewLogin"></dd>
+        <dt>Senha do dono</dt><dd id="viewSenha"></dd>
         <dt>Responsável</dt><dd id="viewResponsavel"></dd>
         <dt>Telefone</dt><dd id="viewTelefone"></dd>
         <dt>E-mail</dt><dd id="viewEmail"></dd>
         <dt>CNPJ ou CPF</dt><dd id="viewDocumento"></dd>
         <dt>Endereço</dt><dd id="viewEndereco"></dd>
-        <dt>Senha</dt><dd class="note">Protegida: nem o sistema consegue ver. Use <strong>Nova senha</strong> para gerar outra.</dd>
-        <dt>PIN</dt><dd class="note">Protegido. Use <strong>Novo PIN</strong> para gerar outro.</dd>
         <dt>Situação</dt><dd id="viewSituacao"></dd>
         <dt>Criado em</dt><dd id="viewCriado"></dd>
         <dt>Último acesso</dt><dd id="viewAcesso"></dd>
       </dl>
+      <form id="passwordForm" class="inline-form">
+        <label>Nova senha do dono
+          <input name="senha" type="text" minlength="6" maxlength="64" required autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="6 ou mais caracteres">
+        </label>
+        <button type="submit" class="secondary">Trocar senha</button>
+      </form>
+      <p class="muted">Trocar a senha desconecta os aparelhos do dono. Use quando ele esquecer a senha.</p>
       <div class="actions">
         <button id="viewEdit" type="button">Editar</button>
         <button id="viewClose" type="button" class="secondary push-right">Fechar</button>
@@ -113,7 +115,7 @@
       <label>Nome
         <input name="nome" minlength="2" maxlength="80" required>
       </label>
-      <label>Login
+      <label>Login do dono
         <input name="login" minlength="3" maxlength="40" required autocapitalize="none" autocomplete="off">
       </label>
       <p class="muted">Cadastro do cliente (opcional)</p>
@@ -148,7 +150,7 @@
     <p class="warning">Apaga <strong>para sempre</strong> o estabelecimento e tudo dele: equipe, produtos, contas, pedidos e histórico. Só volta restaurando uma cópia de segurança do banco inteiro.</p>
     <p id="deleteMessage" class="message" role="alert" hidden></p>
     <form id="deleteForm">
-      <label><span>Para confirmar, digite o login <strong id="deleteLogin"></strong></span>
+      <label><span>Para confirmar, digite o login do dono: <strong id="deleteLogin"></strong></span>
         <input name="confirmacao" required autocapitalize="none" autocomplete="off">
       </label>
       <label>Sua senha de acesso a este painel

@@ -67,6 +67,21 @@ const SCHEMA = [
      FOREIGN KEY (estabelecimento_id, aberta_por) REFERENCES funcionarios (estabelecimento_id, id),
      FOREIGN KEY (estabelecimento_id, encerrada_por) REFERENCES funcionarios (estabelecimento_id, id)
    )`,
+  // Cada pessoa da equipe entra com o próprio login. O login é único entre todos os bares.
+  // senha_hash confere a entrada; senha_cripto deixa o admin ver a senha (suporte).
+  `ALTER TABLE funcionarios
+     ADD COLUMN IF NOT EXISTS login text,
+     ADD COLUMN IF NOT EXISTS senha_hash text,
+     ADD COLUMN IF NOT EXISTS senha_cripto text,
+     ADD COLUMN IF NOT EXISTS admin boolean NOT NULL DEFAULT false,
+     ADD COLUMN IF NOT EXISTS versao_sessao integer NOT NULL DEFAULT 1,
+     ADD COLUMN IF NOT EXISTS ultimo_acesso timestamptz,
+     ADD COLUMN IF NOT EXISTS ultima_atividade timestamptz`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS funcionarios_login ON funcionarios (login) WHERE login IS NOT NULL`,
+  // O dono do bar: o admin criado pela plataforma. A senha e o PIN do bar saíram de uso.
+  `ALTER TABLE estabelecimentos ADD COLUMN IF NOT EXISTS dono_id text`,
+  `ALTER TABLE estabelecimentos ALTER COLUMN senha_hash DROP NOT NULL`,
+  `ALTER TABLE estabelecimentos ALTER COLUMN pin_hash DROP NOT NULL`,
   `CREATE INDEX IF NOT EXISTS comandas_encerradas ON comandas (estabelecimento_id, encerrada_em)`,
   `CREATE TABLE IF NOT EXISTS pedidos (
      estabelecimento_id text NOT NULL,
@@ -151,11 +166,13 @@ function createDb({ pool, log = () => {} }) {
       return run('', (c) => c.query(text, params));
     },
 
-    async init() {
+    /** Cria as tabelas e roda `migrate(c)` na mesma transação (dados que precisam mudar de formato). */
+    async init(migrate = async () => {}) {
       await run('', async (c) => {
         // Impede que dois servidores criem as tabelas ao mesmo tempo
         await c.query('SELECT pg_advisory_xact_lock(727001)');
         for (const sql of SCHEMA) await c.query(sql);
+        await migrate(c);
       });
     },
 

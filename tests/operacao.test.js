@@ -16,8 +16,10 @@ async function setup() {
   const { produto } = await app.ok('POST', '/api/produtos', {
     ...bar.auth, body: { id: uuid(), nome: 'Cerveja', precoCentavos: 750 }
   });
-  const staff = (method, path, body) => app.call(method, path, { token: bar.token, body });
-  const act = (method, path, body) => app.ok(method, path, { token: bar.token, body });
+  // Cada um age com a própria sessão: o garcomId do corpo escolhe quem (sem ele, a Ana)
+  const tokenOf = (body) => [ana, bruno].find((e) => e.id === body?.garcomId)?.token || ana.token;
+  const staff = (method, path, body) => app.call(method, path, { token: tokenOf(body), body });
+  const act = (method, path, body) => app.ok(method, path, { token: tokenOf(body), body });
   const openTab = async (extra = {}) => (await act('POST', '/api/comandas', {
     id: uuid(), garcomId: ana.id, cliente: 'Carlos', mesa: '5', cpf: '', ...extra
   })).comanda;
@@ -48,7 +50,7 @@ test('a mesa tem um responsável e cada pedido guarda quem lançou', async () =>
   assert.deepEqual([outra.garcomId, outra.abertaPor], [bar.bruno.id, bar.ana.id]);
 });
 
-test('toda ação exige um funcionário ativo; desativado continua no histórico', async () => {
+test('desativar tira o acesso na hora; desativado continua no histórico', async () => {
   const bar = await setup();
   const tab = await bar.openTab();
   await bar.order(tab, bar.bruno);
@@ -57,17 +59,20 @@ test('toda ação exige um funcionário ativo; desativado continua no histórico
   const blocked = await bar.staff('POST', `/api/comandas/${tab.id}/pedidos`, {
     id: uuid(), garcomId: bar.bruno.id, produto: 'Cerveja', quantidade: 1
   });
-  assert.equal(blocked.status, 400);
-  assert.equal((await bar.staff('POST', '/api/comandas', { id: uuid(), cliente: 'Davi', mesa: '', cpf: '' })).status, 400);
+  assert.equal(blocked.status, 401);
+  assert.equal((await app.call('POST', '/api/login', { body: { usuario: bar.bruno.login, senha: bar.bruno.senha } })).status, 403);
 
   const data = await bar.read();
-  assert.deepEqual(data.funcionarios.map((f) => [f.nome, f.ativo]), [['Ana', true], ['Bruno', false]]);
+  assert.deepEqual(data.funcionarios.map((f) => [f.nome, f.ativo]), [['Ana', true], ['Bruno', false], ['Dono', true]]);
   assert.equal(data.comandas[0].pedidos[0].garcomId, bar.bruno.id);
 });
 
 test('nomes repetidos: não entre ativos, mas o nome de quem saiu pode voltar', async () => {
   const bar = await setup();
-  const add = (nome) => app.call('POST', '/api/funcionarios', { ...bar.auth, body: { id: uuid(), nome } });
+  let n = 0;
+  const add = (nome) => app.call('POST', '/api/funcionarios', {
+    ...bar.auth, body: { id: uuid(), nome, login: `${bar.login}-n${++n}`, senha: 'senha-func' }
+  });
   assert.equal((await add('  ANA ')).status, 409);
   await app.ok('PATCH', `/api/funcionarios/${bar.ana.id}`, { ...bar.auth, body: { ativo: false } });
   assert.equal((await add('Ana')).status, 200);
@@ -100,17 +105,15 @@ test('um estabelecimento não vê nem altera nada de outro', async () => {
     assert.equal((await b.staff(method, path, body)).status, status, `${method} ${path}`);
   }
 
-  // Nem usando a gerência do B, nem misturando a gerência do B com a sessão do A
+  // Nem usando o admin do B
   for (const [method, path] of [['PATCH', `/api/funcionarios/${a.ana.id}`], ['PATCH', `/api/produtos/${a.produto.id}`], ['DELETE', `/api/produtos/${a.produto.id}`]]) {
     assert.equal((await app.call(method, path, { ...b.auth, body: { ativo: false, precoCentavos: 1 } })).status, 404, path);
   }
-  const mixed = await app.call('DELETE', `/api/produtos/${a.produto.id}`, { token: a.token, manager: b.auth.manager });
-  assert.equal(mixed.status, 403);
 
-  // Garçom de outro estabelecimento não vale
+  // Garçom de outro estabelecimento não vale como responsável; e mandar o garcomId de outro não muda quem lançou
   const bTab = await b.openTab();
-  const foreign = await b.staff('POST', `/api/comandas/${bTab.id}/pedidos`, { id: uuid(), garcomId: a.ana.id, produto: 'Cerveja', quantidade: 1 });
-  assert.equal(foreign.status, 400);
+  const foreign = await b.act('POST', `/api/comandas/${bTab.id}/pedidos`, { id: uuid(), garcomId: a.ana.id, produto: 'Cerveja', quantidade: 1 });
+  assert.equal(foreign.comanda.pedidos[0].garcomId, b.ana.id);
   assert.equal((await b.staff('PATCH', `/api/comandas/${bTab.id}`, { garcomId: g, responsavelId: a.ana.id })).status, 400);
 
   const history = await app.ok('GET', `/api/gerencia/historico?de=${new Date(Date.now() - 86400000).toISOString()}&ate=${new Date(Date.now() + 86400000).toISOString()}`, b.auth);
@@ -268,7 +271,7 @@ test('dados inválidos são recusados', async () => {
   const tab = await bar.openTab({ cpf: '529.982.247-25' });
   assert.equal(tab.cpf, '52998224725');
   const open = (extra) => bar.staff('POST', '/api/comandas', { id: uuid(), garcomId: bar.ana.id, cliente: 'Carlos', mesa: '', cpf: '', ...extra });
-  for (const extra of [{ cpf: '111.111.111-11' }, { cliente: ' ' }, { cliente: 'x'.repeat(81) }, { cliente: { a: 1 } }, { id: '../x' }, { garcomId: undefined }]) {
+  for (const extra of [{ cpf: '111.111.111-11' }, { cliente: ' ' }, { cliente: 'x'.repeat(81) }, { cliente: { a: 1 } }, { id: '../x' }]) {
     assert.equal((await open(extra)).status, 400, JSON.stringify(extra));
   }
   for (const quantidade of [0, -1, 1.5, '2', 1000]) {
@@ -306,7 +309,7 @@ test('o histórico da gerência traz as contas encerradas do período', async ()
   // Para o relatório: abertas na mesma leitura, com equipe e preços
   const full = await app.ok('GET', `${range(-86400000, 86400000)}&abertas=1`, bar.auth);
   assert.deepEqual(full.comandas.map((c) => [c.cliente, !!c.encerradaEm]), [['Carlos', true], ['Ainda aberta', false]]);
-  assert.deepEqual(full.funcionarios.map((f) => f.nome), ['Ana', 'Bruno']);
+  assert.deepEqual(full.funcionarios.map((f) => f.nome), ['Ana', 'Bruno', 'Dono']);
   assert.deepEqual(full.produtos.map((p) => p.precoCentavos), [750]);
 
   const outro = await setup();
@@ -378,7 +381,7 @@ test('cancelar tudo e excluir a comanda não apaga o rastro; outro bar não vê'
   const seen = await auditRange(other);
   assert.deepEqual([seen.cancelamentos, seen.reaberturas], [[], []]);
 
-  // Sem o PIN, a equipe não recebe esse rastro
+  // A equipe (sem admin) não recebe esse rastro
   const staff = await bar.act('GET', '/api/dados');
   assert.ok(!('cancelamentos' in staff) && !('reaberturas' in staff));
 });

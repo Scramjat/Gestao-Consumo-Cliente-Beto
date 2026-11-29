@@ -41,17 +41,17 @@
       </div>
 
       <nav class="topbar__actions" aria-label="Ações">
-        <!-- Quem está atendendo neste aparelho -->
-        <button class="waiter-chip is-empty" id="btnWaiter" aria-label="Trocar quem está atendendo">
+        <!-- Quem está logado neste aparelho -->
+        <button class="waiter-chip is-empty" id="btnWaiter" aria-label="Minha conta">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
-          <span><small>Atendendo</small><strong id="waiterName">Escolher</strong></span>
+          <span><small>Conectado</small><strong id="waiterName">—</strong></span>
         </button>
 
         <button class="icon-btn" id="btnPrices" data-tip="Preços" aria-label="Consultar preços">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.2" fill="currentColor"/></svg>
         </button>
 
-        <button class="icon-btn" id="btnManage" data-tip="Gerência" aria-label="Área da gerência">
+        <button class="icon-btn" id="btnManage" data-tip="Administração" aria-label="Administração do bar" hidden>
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
         </button>
 
@@ -210,7 +210,7 @@
       </header>
 
       <div class="modal__body">
-        <p class="acting">Lançando como <strong id="itemWaiter"></strong> <button type="button" class="acting__change" id="itemWaiterChange">Trocar</button></p>
+        <p class="acting">Lançando como <strong id="itemWaiter"></strong></p>
         <label class="field">
           <span class="field__label">O que pediu?</span>
           <input id="itemProduct" type="text" maxlength="60" autocomplete="off" placeholder="Ex.: cerveja skol" role="combobox" aria-expanded="false" aria-controls="productSuggest">
@@ -273,7 +273,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 11h1a3 3 0 0 1 0 6h-1"/><path d="M4 8h13v9a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4Z"/><path d="M7 2v2M11 2v2M15 2v2"/></svg>
         </div>
         <h2 id="loginTitle">Entrar na Comanda</h2>
-        <p class="login__sub">Use o acesso do seu estabelecimento</p>
+        <p class="login__sub">Entre com o seu usuário e a sua senha</p>
         <label class="field">
           <span class="field__label">Usuário</span>
           <input id="loginUser" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
@@ -325,26 +325,39 @@
     </form>
   </dialog>
 
-  <!-- ===== Modal: quem está atendendo ===== -->
+  <!-- ===== Modal: minha conta (quem está logado) ===== -->
   <dialog class="modal modal--sm" id="waiterDialog" aria-labelledby="waiterTitle">
-    <div class="modal__card">
+    <form class="modal__card" id="accountForm" novalidate>
       <header class="modal__head">
         <div>
-          <h2 id="waiterTitle">Quem está atendendo?</h2>
-          <p class="modal__sub">Os pedidos saem no nome escolhido</p>
+          <h2 id="waiterTitle">Minha conta</h2>
+          <p class="modal__sub">Os pedidos saem no seu nome</p>
         </div>
         <button type="button" class="icon-btn icon-btn--sm" data-close aria-label="Fechar">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </header>
       <div class="modal__body">
-        <ul class="waiter-list" id="waiterList"></ul>
-        <div class="waiter-empty" id="waiterEmpty" hidden>
-          <p>Nenhum funcionário cadastrado. O gerente cadastra a equipe com o PIN.</p>
-          <button type="button" class="btn btn--primary" id="waiterManage">Abrir Gerência</button>
-        </div>
+        <dl class="account">
+          <dt>Nome</dt><dd id="accountName"></dd>
+          <dt>Login</dt><dd id="accountLogin"></dd>
+          <dt>Acesso</dt><dd id="accountRole"></dd>
+        </dl>
+        <label class="field">
+          <span class="field__label">Nova senha <span class="field__hint">(6 caracteres ou mais)</span></span>
+          <div class="pass-wrap">
+            <input id="accountPassword" type="password" maxlength="64" autocomplete="new-password" autocapitalize="none" spellcheck="false">
+            <button type="button" class="pass-toggle" id="accountToggle" aria-label="Mostrar a senha digitada">Mostrar</button>
+          </div>
+          <small class="field__error" id="accountError" role="alert"></small>
+        </label>
+        <p class="field__note">Trocar a senha desconecta os seus outros aparelhos.</p>
       </div>
-    </div>
+      <footer class="modal__foot">
+        <button type="button" class="btn btn--ghost" data-close>Fechar</button>
+        <button type="submit" class="btn btn--primary">Trocar senha</button>
+      </footer>
+    </form>
   </dialog>
 
   <!-- ===== Modal: consulta de preços ===== -->
@@ -366,36 +379,13 @@
     </div>
   </dialog>
 
-  <!-- ===== Modal: PIN do gerente ===== -->
-  <dialog class="modal modal--sm" id="pinDialog" aria-labelledby="pinTitle">
-    <form class="modal__card" id="pinForm" novalidate>
-      <header class="modal__head">
-        <h2 id="pinTitle">PIN do gerente</h2>
-        <button type="button" class="icon-btn icon-btn--sm" data-close aria-label="Fechar">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
-        </button>
-      </header>
-      <div class="modal__body">
-        <label class="field">
-          <span class="field__label">PIN de 6 números</span>
-          <input id="pinInput" class="pin-input" type="password" inputmode="numeric" autocomplete="off" maxlength="6">
-          <small class="field__error" id="pinError" role="alert"></small>
-        </label>
-      </div>
-      <footer class="modal__foot">
-        <button type="button" class="btn btn--ghost" data-close>Cancelar</button>
-        <button type="submit" class="btn btn--primary">Entrar</button>
-      </footer>
-    </form>
-  </dialog>
-
   <!-- ===== Modal: gerência ===== -->
   <dialog class="modal modal--lg" id="manageDialog" aria-labelledby="manageTitle">
     <div class="modal__card">
       <header class="modal__head">
         <div>
-          <h2 id="manageTitle">Gerência</h2>
-          <p class="modal__sub">Ao fechar, o PIN será pedido de novo</p>
+          <h2 id="manageTitle">Administração</h2>
+          <p class="modal__sub">Só administradores veem esta janela</p>
         </div>
         <button type="button" class="icon-btn icon-btn--sm" data-close aria-label="Fechar">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -404,18 +394,26 @@
       <div class="modal__body">
         <div class="segmented segmented--small" id="manageTabs" role="group" aria-label="Área">
           <span class="segmented__thumb" aria-hidden="true"></span>
-          <button type="button" class="segmented__btn is-active" data-view="team">Equipe</button>
+          <button type="button" class="segmented__btn is-active" data-view="team">Usuários</button>
           <button type="button" class="segmented__btn" data-view="products">Produtos</button>
           <button type="button" class="segmented__btn" data-view="reports">Relatórios</button>
-          <button type="button" class="segmented__btn" data-view="access">Senha e PIN</button>
         </div>
 
         <section class="panel" data-panel="team">
-          <form class="prod-add prod-add--team" id="teamForm" novalidate>
-            <label class="field prod-add__name">
-              <span class="field__label">Nome do funcionário</span>
+          <form class="user-add" id="teamForm" novalidate>
+            <label class="field">
+              <span class="field__label">Nome</span>
               <input id="teamName" maxlength="40" autocomplete="off" placeholder="Ex.: João">
             </label>
+            <label class="field">
+              <span class="field__label">Login <span class="field__hint">(único no sistema)</span></span>
+              <input id="teamLogin" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Ex.: joao.bar">
+            </label>
+            <label class="field">
+              <span class="field__label">Senha <span class="field__hint">(6 ou mais)</span></span>
+              <input id="teamPassword" type="text" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false">
+            </label>
+            <label class="user__check"><input type="checkbox" id="teamAdmin"> Administrador <span class="field__hint">(mesmo poder do dono)</span></label>
             <button class="btn btn--primary" type="submit">Adicionar</button>
             <small class="field__error prod-add__error" id="teamError" role="alert"></small>
           </form>
@@ -447,25 +445,6 @@
           <button type="button" class="btn btn--primary" id="btnReports">Abrir relatórios</button>
         </section>
 
-        <section class="panel" data-panel="access" hidden>
-          <form class="secret-form" id="passwordForm" novalidate>
-            <label class="field">
-              <span class="field__label">Nova senha de entrada <span class="field__hint">(8 caracteres ou mais)</span></span>
-              <input id="newPassword" type="password" maxlength="64" autocomplete="new-password">
-              <small class="field__error" id="passwordError" role="alert"></small>
-            </label>
-            <p class="field__note">Trocar a senha desconecta todos os outros aparelhos.</p>
-            <button class="btn btn--primary" type="submit">Trocar senha</button>
-          </form>
-          <form class="secret-form" id="newPinForm" novalidate>
-            <label class="field">
-              <span class="field__label">Novo PIN do gerente <span class="field__hint">(6 números)</span></span>
-              <input id="newPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off">
-              <small class="field__error" id="newPinError" role="alert"></small>
-            </label>
-            <button class="btn btn--primary" type="submit">Trocar PIN</button>
-          </form>
-        </section>
       </div>
     </div>
   </dialog>

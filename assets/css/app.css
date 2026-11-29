@@ -105,3 +105,42 @@
   .waiter-filter { width: 100%; }
   .prod-add--team .prod-add__name { grid-column: 1 / -1; }
 }
+
+/* ---------- Usuários (administração) ---------- */
+.user-add {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px 12px;
+}
+.user-add .field { min-width: 0; }
+.user-add .field input { width: 100%; min-width: 0; }
+.user-add .user__check { grid-column: 1 / 3; }
+.user-add .btn { height: 46px; }
+.user__check { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.user__check input { width: 18px; height: 18px; accent-color: var(--primary); }
+.user__check input:disabled { cursor: not-allowed; }
+.user { align-items: flex-start; padding-top: 10px; padding-bottom: 10px; }
+.user__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.user__line { font-size: 13.5px; color: var(--text-muted); overflow-wrap: anywhere; }
+.user__line strong { color: var(--text); }
+.user__secret { font-family: ui-monospace, Consolas, monospace; color: var(--text); user-select: all; }
+.user__muted { color: var(--text-faint); }
+.user.is-editing { align-items: center; }
+.user__input { flex: 1 1 130px; min-width: 0; }
+.tag--role { background: var(--primary-soft); color: var(--primary-text); }
+.prod__name .tag { vertical-align: middle; }
+.presence { font-size: 12.5px; color: var(--text-faint); }
+.presence.is-on { color: var(--success); font-weight: 600; }
+.presence.is-on::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--success); }
+
+/* ---------- Minha conta ---------- */
+.account { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0 0 16px; }
+.account dt { color: var(--text-muted); font-size: 14px; }
+.account dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+
+@media (max-width: 560px) {
+  .user-add { grid-template-columns: 1fr; }
+  .user-add .user__check { grid-column: auto; }
+  .user-add .btn { width: 100%; }
+}

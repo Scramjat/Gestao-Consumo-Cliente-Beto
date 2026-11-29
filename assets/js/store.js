@@ -4,18 +4,18 @@
    pergunta se houve novidade (pelo número da revisão); depois de
    cada ação, busca os dados na hora.
 
-   Também guarda quem está atendendo neste aparelho.
+   Quem atende é quem está logado neste aparelho.
    ========================================================= */
 
 const Store = (() => {
   const POLL_MS = 4000;
-  const waiterKey = () => `comanda:garcom:${Api.establishment()?.id}`;
+  const USER_EVERY = 15;          // a cada tantas atualizações, confere o próprio usuário
 
   const listeners = new Set();
   const blank = () => ({ revision: null, employees: [], products: [], clients: [] });
   let state = blank();
-  let waiterId = null;
   let timer = null;
+  let ticks = 0;
   let generation = 0;           // muda ao sair: descarta respostas atrasadas
   let pending = Promise.resolve();
 
@@ -75,7 +75,7 @@ const Store = (() => {
 
   /** Equipe, preços e contas, vindos de /api/dados ou do histórico. */
   const fromServer = (data) => ({
-    employees: data.funcionarios.map((f) => ({ id: f.id, name: f.nome, active: f.ativo })),
+    employees: data.funcionarios.map((f) => ({ id: f.id, name: f.nome, active: f.ativo, admin: !!f.admin })),
     products: data.produtos.map((p) => ({ id: p.id, name: p.nome, priceCents: p.precoCentavos, price: p.precoCentavos / 100 })),
     clients: data.comandas.map(toClient),
     // Só o histórico da gerência traz o que foi cancelado e reaberto
@@ -114,6 +114,12 @@ const Store = (() => {
     const mine = generation;
     timer = setTimeout(async () => {
       if (!document.hidden) await quietRefresh();
+      // O admin pode ter mudado o nome ou o papel desta pessoa
+      if (!document.hidden && ++ticks % USER_EVERY === 0 && mine === generation) {
+        const before = Api.isAdmin();
+        await Api.refreshUser().catch(() => {});
+        if (before !== Api.isAdmin()) emit();
+      }
       if (mine === generation) schedule();
     }, POLL_MS);
   }
@@ -128,7 +134,7 @@ const Store = (() => {
     try {
       return await Api.request(method, url, { body, retry: 2, ...options });
     } catch (e) {
-      if (e.status === 403 && !options.manager) Api.block(e.message);
+      if (e.status === 403 && !e.noPermission) Api.block(e.message);
       throw e;
     } finally {
       await quietRefresh();
@@ -136,8 +142,8 @@ const Store = (() => {
   }
 
   const tabUrl = (id, rest = '') => `/api/comandas/${id}${rest}`;
-  const asWaiter = (body = {}) => ({ ...body, garcomId: waiterId });
-  const manager = { manager: true };
+  // O servidor usa quem está logado; o garcomId vai só para o formato antigo continuar igual
+  const asWaiter = (body = {}) => ({ ...body, garcomId: Api.user()?.id });
 
   const tabBody = ({ name, cpf, table, responsibleId }) => asWaiter({
     cliente: name, cpf, mesa: table, responsavelId: responsibleId
@@ -157,9 +163,9 @@ const Store = (() => {
     billOf: (client) => Billing.bill(client, state.products),
 
     start() {
-      waiterId = null;
-      try { waiterId = localStorage.getItem(waiterKey()); } catch { /* ignora */ }
+      ticks = 0;
       schedule();
+      Api.refreshUser().then(emit, () => {});
       return quietRefresh();
     },
 
@@ -167,24 +173,18 @@ const Store = (() => {
       generation += 1;
       clearTimeout(timer);
       state = blank();
-      waiterId = null;
       emit();
     },
 
     refresh: quietRefresh,
 
-    /* ---------- Quem está atendendo ---------- */
+    /* ---------- Quem está atendendo: quem está logado ---------- */
     activeEmployees: () => state.employees.filter((e) => e.active),
     employeeName: (id) => findEmployee(id)?.name || '—',
-    /** O funcionário escolhido neste aparelho, se ele ainda estiver ativo. */
     waiter: () => {
-      const found = findEmployee(waiterId);
-      return found?.active ? found : null;
-    },
-    setWaiter(id) {
-      waiterId = id;
-      try { localStorage.setItem(waiterKey(), id); } catch { /* ignora */ }
-      emit();
+      const user = Api.user();
+      if (!user) return null;
+      return findEmployee(user.id) || { id: user.id, name: user.nome, active: true, admin: user.admin };
     },
 
     /* ---------- Contas e pedidos ---------- */
@@ -204,17 +204,25 @@ const Store = (() => {
     ),
     reopenTab: (id) => send('POST', tabUrl(id, '/reabrir'), asWaiter()),
 
-    /* ---------- Gerência ---------- */
-    addEmployee: (id, name) => send('POST', '/api/funcionarios', { id, nome: name }, manager),
-    updateEmployee: (id, { name, active }) => send(
-      'PATCH', `/api/funcionarios/${id}`, { nome: name, ativo: active }, manager
+    /* ---------- Administração ---------- */
+    users: () => Api.request('GET', '/api/usuarios', { retry: 1 }),
+    addEmployee: (id, { name, login, password, admin }) => send(
+      'POST', '/api/funcionarios', { id, nome: name, login, senha: password, admin }
     ),
+    async updateEmployee(id, { name, login, password, admin, active }) {
+      const data = await send('PATCH', `/api/funcionarios/${id}`, {
+        nome: name, login, senha: password, admin, ativo: active
+      }, { retry: 0 });
+      // Trocou a própria senha: o servidor manda a sessão nova
+      if (data.token) Api.setToken(data.token);
+      return data;
+    },
     addProduct: (id, name, priceCents) => send(
-      'POST', '/api/produtos', { id, nome: name, precoCentavos: priceCents }, manager
+      'POST', '/api/produtos', { id, nome: name, precoCentavos: priceCents }
     ),
     updateProduct: (id, name, priceCents) => send(
-      'PATCH', `/api/produtos/${id}`, { nome: name, precoCentavos: priceCents }, manager
+      'PATCH', `/api/produtos/${id}`, { nome: name, precoCentavos: priceCents }
     ),
-    removeProduct: (id) => send('DELETE', `/api/produtos/${id}`, undefined, { ...manager, retry: 0 })
+    removeProduct: (id) => send('DELETE', `/api/produtos/${id}`, undefined, { retry: 0 })
   };
 })();

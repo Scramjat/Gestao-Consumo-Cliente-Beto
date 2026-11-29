@@ -1,6 +1,6 @@
 /* =========================================================
-   Painel da plataforma: criar, ver, editar, suspender, excluir e
-   redefinir o acesso dos estabelecimentos.
+   Painel da plataforma: criar, ver, editar, suspender e excluir
+   bares, e ver ou trocar a senha do dono (admin) de cada um.
    A sessão vale só enquanto a aba estiver aberta. Textos vindos
    do servidor entram com textContent (nunca como HTML).
    ========================================================= */
@@ -17,10 +17,6 @@
     panelView: $('#panelView'),
     logout: $('#logout'),
     createForm: $('#createForm'),
-    secretBox: $('#secretBox'),
-    secretTitle: $('#secretTitle'),
-    secretList: $('#secretList'),
-    secretClose: $('#secretClose'),
     empty: $('#empty'),
     copyStatus: $('#copyStatus'),
     list: $('#list'),
@@ -31,6 +27,8 @@
     viewDetails: $('#viewDetails'),
     viewNome: $('#viewNome'),
     viewLogin: $('#viewLogin'),
+    viewSenha: $('#viewSenha'),
+    passwordForm: $('#passwordForm'),
     viewResponsavel: $('#viewResponsavel'),
     viewTelefone: $('#viewTelefone'),
     viewEmail: $('#viewEmail'),
@@ -76,24 +74,12 @@
     if (text) box.scrollIntoView({ block: 'nearest' });
   }
 
-  function showSecret(title, entries) {
-    els.secretTitle.textContent = title;
-    els.secretList.replaceChildren(...entries.flatMap(([label, value]) => [el('dt', label), el('dd', value)]));
-    els.secretBox.hidden = false;
-    els.secretBox.scrollIntoView({ block: 'nearest' });
-  }
-
-  function hideSecret() {
-    els.secretList.replaceChildren();
-    els.secretBox.hidden = true;
-  }
 
   function showView(logged) {
     els.loginView.hidden = logged;
     els.panelView.hidden = !logged;
     if (!logged) {
       closeDialogs();
-      hideSecret();
       els.list.replaceChildren();
     }
   }
@@ -214,12 +200,69 @@
     els.viewAcesso.textContent = when(e.ultimoAcesso);
     els.viewDetails.hidden = false;
     els.editForm.hidden = true;
+    showPassword();
+  }
+
+  /* Senha do dono: chega só ao abrir o Visualizar, e some ao fechar */
+  let ownerPassword = null;
+  let passwordShown = false;
+
+  function showPassword() {
+    els.viewSenha.replaceChildren();
+    els.viewSenha.classList.remove('empty');
+    if (ownerPassword === undefined) {
+      els.viewSenha.textContent = 'Carregando…';
+      return;
+    }
+    if (ownerPassword === null) {
+      els.viewSenha.textContent = 'Senha antiga, de antes desta versão: não dá para ver. Defina uma nova abaixo.';
+      els.viewSenha.classList.add('empty');
+      return;
+    }
+    const value = el('span', passwordShown ? ownerPassword : '••••••', 'secret');
+    const toggle = el('button', passwordShown ? 'Ocultar' : 'Mostrar', 'link');
+    toggle.type = 'button';
+    toggle.addEventListener('click', () => { passwordShown = !passwordShown; showPassword(); });
+    els.viewSenha.append(value, ' ', toggle);
+  }
+
+  async function loadDetails(e) {
+    ownerPassword = undefined;
+    showPassword();
+    try {
+      const r = await api('GET', `${BASE}/${e.id}`);
+      if (current?.id !== e.id) return;
+      ownerPassword = r.dono.senha;
+      showDetails(r.estabelecimento);
+    } catch (err) {
+      ownerPassword = null;
+      showMessage(err.message);
+    }
+    showPassword();
   }
 
   function openView(e) {
+    passwordShown = false;
+    ownerPassword = undefined;
+    els.passwordForm.reset();
     showDetails(e);
     openDialog(els.viewDialog, els.viewMessage);
+    loadDetails(e);
   }
+
+  els.passwordForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    run(event.submitter, async () => {
+      const { senha } = Object.fromEntries(new FormData(els.passwordForm));
+      if (!confirm(`Trocar a senha do dono de "${current.nome}"? Os aparelhos dele serão desconectados.`)) return;
+      const r = await api('PUT', `${BASE}/${current.id}/senha`, { senha });
+      els.passwordForm.reset();
+      ownerPassword = r.dono.senha;
+      passwordShown = true;
+      showPassword();
+      showMessage('Senha trocada. Passe a nova senha ao dono.', true);
+    });
+  });
 
   function openDelete(e) {
     current = e;
@@ -275,7 +318,6 @@
       const { nome } = current;
       await api('DELETE', `${BASE}/${current.id}`, { confirmacao, senha });
       els.deleteDialog.close();
-      hideSecret();
       await load();
       showMessage(`"${nome}" foi excluído.`, true);
     });
@@ -298,16 +340,6 @@
 
     const actions = el('div', '', 'actions');
     actions.append(
-      actionButton('Nova senha', 'secondary', async () => {
-        if (!confirm(`Gerar uma nova senha para "${e.nome}"? Todos os aparelhos dele serão desconectados.`)) return;
-        const r = await api('POST', `${BASE}/${e.id}/redefinir-senha`);
-        showSecret(`Nova senha de ${e.nome}`, [['Login', e.login], ['Senha', r.senha]]);
-      }),
-      actionButton('Novo PIN', 'secondary', async () => {
-        if (!confirm(`Gerar um novo PIN de gerente para "${e.nome}"? O PIN atual deixa de valer.`)) return;
-        const r = await api('POST', `${BASE}/${e.id}/redefinir-pin`);
-        showSecret(`Novo PIN de ${e.nome}`, [['PIN do gerente', r.pin]]);
-      }),
       actionButton(e.ativo ? 'Suspender' : 'Reativar', e.ativo ? 'danger' : 'secondary', async () => {
         if (e.ativo && !confirm(`Suspender "${e.nome}"? Ninguém dele consegue usar o sistema até reativar.`)) return;
         await api('PATCH', `${BASE}/${e.id}`, { ativo: !e.ativo });
@@ -319,7 +351,7 @@
     view.addEventListener('click', () => openView(e));
     actions.append(view);
 
-    li.append(head, el('p', `Login: ${e.login} · Último acesso: ${when(e.ultimoAcesso)}`, 'muted'), actions);
+    li.append(head, el('p', `Login do dono: ${e.login} · Último acesso: ${when(e.ultimoAcesso)}`, 'muted'), actions);
     return li;
   }
 
@@ -361,14 +393,11 @@
     run(event.submitter, async () => {
       const r = await api('POST', BASE, Object.fromEntries(new FormData(els.createForm)));
       els.createForm.reset();
-      showSecret(`Acesso de ${r.estabelecimento.nome}`, [
-        ['Login', r.estabelecimento.login], ['Senha', r.senha], ['PIN do gerente', r.pin]
-      ]);
       await load();
+      showMessage(`"${r.estabelecimento.nome}" criado. O dono entra com o login ${r.estabelecimento.login} e a senha que você definiu.`, true);
     });
   });
 
-  els.secretClose.addEventListener('click', hideSecret);
 
   els.logout.addEventListener('click', () => {
     token.drop();

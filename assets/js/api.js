@@ -1,7 +1,7 @@
 /* =========================================================
    Conexão com o servidor
-   Guarda a sessão do estabelecimento no aparelho. A liberação da
-   gerência (PIN) fica só na memória e é esquecida ao fechar a janela.
+   Guarda no aparelho a sessão de quem entrou (cada pessoa tem o
+   próprio usuário). O que cada um pode fazer quem decide é o servidor.
 
    Toda ação que cria algo leva um identificador próprio, então
    repetir o envio quando a internet falha nunca grava duas vezes.
@@ -19,8 +19,8 @@ const Api = (() => {
     try { return JSON.parse(localStorage.getItem(SESSION_KEY)); } catch { return null; }
   }
 
-  let session = readSession();   // { token, estabelecimento }
-  let managerToken = null;
+  let session = readSession();   // { token, estabelecimento, usuario }
+  if (session && !session.usuario) session = null;   // sessão da versão antiga (login do bar)
   let online = true;
 
   function saveSession(next) {
@@ -44,9 +44,10 @@ const Api = (() => {
   }
 
   class ApiError extends Error {
-    constructor(status, message) {
+    constructor(status, message, noPermission = false) {
       super(message);
       this.status = status;   // 0 = o servidor não respondeu
+      this.noPermission = noPermission;   // 403 por não ser admin (e não por o bar estar suspenso)
     }
   }
 
@@ -71,12 +72,11 @@ const Api = (() => {
    * `retry`: quantas vezes insistir quando o servidor não responde. Só use em
    * leituras e em ações que o servidor reconhece se chegarem repetidas.
    */
-  async function request(method, url, { body, manager = false, retry = 0, auth = true } = {}) {
+  async function request(method, url, { body, retry = 0, auth = true } = {}) {
     const sentToken = auth ? session?.token : null;
     const headers = {
       ...(body ? { 'Content-Type': 'application/json' } : {}),
-      ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {}),
-      ...(manager && managerToken ? { 'X-Gerencia': managerToken } : {})
+      ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {})
     };
 
     for (let i = 0; ; i++) {
@@ -96,13 +96,12 @@ const Api = (() => {
       setOnline(true);
       const { res, data } = result;
       if (res.ok) return data;
-      // A sessão venceu ou a senha foi trocada (ignora respostas de uma sessão antiga)
-      if (res.status === 401 && sentToken && sentToken === session?.token && url !== '/api/gerencia') {
+      // A sessão venceu, a senha foi trocada ou o acesso foi desativado (ignora respostas de uma sessão antiga)
+      if (res.status === 401 && sentToken && sentToken === session?.token) {
         saveSession(null);
-        managerToken = null;
         emit('expired', 'Sua sessão terminou. Entre de novo.');
       }
-      throw new ApiError(res.status, data.erro || 'Não foi possível concluir.');
+      throw new ApiError(res.status, data.erro || 'Não foi possível concluir.', !!data.semPermissao);
     }
   }
 
@@ -114,41 +113,44 @@ const Api = (() => {
 
     hasSession: () => !!session,
     establishment: () => session?.estabelecimento || null,
+    /** Quem está logado: { id, nome, login, admin, dono }. */
+    user: () => session?.usuario || null,
+    isAdmin: () => !!session?.usuario?.admin,
 
     async login(usuario, senha) {
       const data = await request('POST', '/api/login', { body: { usuario, senha }, auth: false });
-      saveSession({ token: data.token, estabelecimento: data.estabelecimento });
-      return data.estabelecimento;
+      saveSession({ token: data.token, estabelecimento: data.estabelecimento, usuario: data.usuario });
+      return data.usuario;
+    },
+
+    /** Busca de novo quem está logado (o admin pode ter mudado o nome ou o papel). */
+    async refreshUser() {
+      const sent = session?.token;
+      const data = await request('GET', '/api/sessao', { retry: 1 });
+      if (session && session.token === sent) {
+        saveSession({ ...session, estabelecimento: data.estabelecimento, usuario: data.usuario });
+      }
+      return data.usuario;
+    },
+
+    /** Trocar a própria senha derruba a sessão antiga: guarda a nova. */
+    setToken(token) {
+      if (session && token) saveSession({ ...session, token });
+    },
+
+    async changeOwnPassword(senha) {
+      const data = await request('PUT', '/api/minha-senha', { body: { senha } });
+      saveSession({ ...session, token: data.token });
     },
 
     logout() {
       saveSession(null);
-      managerToken = null;
     },
 
     /** O acesso foi suspenso: volta para a tela de entrada com o motivo. */
     block(message) {
       saveSession(null);
-      managerToken = null;
       emit('expired', message);
-    },
-
-    /* ---------- Gerência ---------- */
-    isManager: () => !!managerToken,
-    lockManager() { managerToken = null; },
-
-    async unlockManager(pin) {
-      managerToken = (await request('POST', '/api/gerencia', { body: { pin } })).gerencia;
-    },
-
-    async changePassword(senha) {
-      const data = await request('PUT', '/api/gerencia/senha', { body: { senha }, manager: true });
-      saveSession({ ...session, token: data.token });
-      managerToken = data.gerencia;
-    },
-
-    async changePin(pin) {
-      managerToken = (await request('PUT', '/api/gerencia/pin', { body: { pin }, manager: true })).gerencia;
     }
   };
 })();

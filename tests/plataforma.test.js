@@ -33,13 +33,13 @@ test('o dono edita nome e login; os aparelhos continuam conectados', async () =>
 
 test('cadastro do cliente: opcional, conferido e visto só pelo painel do dono', async () => {
   const owner = await app.ownerToken();
-  const vazio = (await app.ok('POST', BASE, { token: owner, body: { nome: 'Bar Vazio', login: 'bar-vazio' } })).estabelecimento;
+  const vazio = (await app.ok('POST', BASE, { token: owner, body: { nome: 'Bar Vazio', login: 'bar-vazio', senha: 'senha-vazio' } })).estabelecimento;
   for (const f of ['responsavel', 'telefone', 'email', 'documento', 'endereco']) assert.equal(vazio[f], '');
 
   const created = await app.ok('POST', BASE, {
     token: owner,
     body: {
-      nome: 'Bar Cadastro', login: 'bar-cadastro', responsavel: '  Roberto  Silva ', telefone: '+55 (11) 98765-4321',
+      nome: 'Bar Cadastro', login: 'bar-cadastro', senha: 'senha-cadastro', responsavel: '  Roberto  Silva ', telefone: '+55 (11) 98765-4321',
       email: 'Contato@Bar.com.br', documento: '11.222.333/0001-81', endereco: 'Rua A, 10'
     }
   });
@@ -70,8 +70,7 @@ test('cadastro do cliente: opcional, conferido e visto só pelo painel do dono',
   assert.equal(listed.responsavel, 'Roberto Silva');
 
   // O aparelho do bar não recebe o cadastro
-  const { senha } = await app.ok('POST', `${BASE}/${e.id}/redefinir-senha`, { token: owner });
-  const entrada = await app.ok('POST', '/api/login', { body: { usuario: 'bar-cadastro', senha } });
+  const entrada = await app.ok('POST', '/api/login', { body: { usuario: 'bar-cadastro', senha: 'senha-cadastro' } });
   const sessao = await app.ok('GET', '/api/sessao', { token: entrada.token });
   for (const info of [entrada.estabelecimento, sessao.estabelecimento]) {
     assert.ok(!('responsavel' in info) && !('documento' in info) && !('telefone' in info));

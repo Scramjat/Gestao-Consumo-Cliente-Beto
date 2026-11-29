@@ -115,10 +115,9 @@ async function createApp({ pool, secret, ownerLogin = 'dono', ownerPassword = ''
     throw new Error(`SESSION_SECRET é obrigatória e precisa ter ${MIN_SECRET} caracteres ou mais.`);
   }
   const db = createDb({ pool, log });
-  await db.init();
-
   const establishments = createEstablishments({ db, secret, log });
-  const operation = createOperation({ db });
+  await db.init(establishments.migrate);
+  const operation = createOperation({ db, secret });
   let owner = null;
   if (ownerPassword.length >= MIN_OWNER_PASSWORD) {
     owner = establishments.platform({ login: ownerLogin, password: ownerPassword });
@@ -127,18 +126,17 @@ async function createApp({ pool, secret, ownerLogin = 'dono', ownerPassword = ''
   }
   const routes = createRoutes({ establishments, operation, owner, limiter: Auth.createLimiter() });
 
-  /** Confere o acesso que a rota exige e devolve o estabelecimento logado. */
+  /** Confere o acesso que a rota exige e devolve o estabelecimento e o usuário logados. */
   async function authorize(req, access) {
-    if (access === 'publico') return null;
+    if (access === 'publico') return {};
     if (access === 'dono') {
       if (!owner || !owner.isOwner(bearer(req))) V.fail(401, 'Faça login para continuar.');
-      return null;
+      return {};
     }
-    const est = (await establishments.fromToken(bearer(req))) || V.fail(401, 'Faça login para continuar.');
-    if (access === 'gerencia' && !establishments.isManager(est, String(req.headers['x-gerencia'] || ''))) {
-      V.fail(403, 'Digite o PIN do gerente para continuar.');
-    }
-    return est;
+    const session = (await establishments.fromToken(bearer(req))) || V.fail(401, 'Faça login para continuar.');
+    // 403 com `admin`: a tela sabe que não é o bar suspenso, só falta permissão
+    if (access === 'admin' && !session.user.admin) throw Object.assign(new V.HttpError(403, 'Só um administrador do bar pode fazer isso.'), { admin: true });
+    return session;
   }
 
   async function handleApi(req, res, url) {
@@ -146,10 +144,11 @@ async function createApp({ pool, secret, ownerLogin = 'dono', ownerPassword = ''
     const found = matches.find((r) => r.method === req.method);
     if (!found) return send(res, matches.length ? 405 : 404, { erro: 'Rota não encontrada.' });
 
-    const est = await authorize(req, found.access);
+    const { est, user } = await authorize(req, found.access);
     const body = req.method === 'GET' ? {} : await readBody(req);
     const result = await found.handler({
       est,
+      user,
       body,
       query: url.searchParams,
       params: { ...url.pathname.match(found.pattern).groups },
@@ -173,7 +172,7 @@ async function createApp({ pool, secret, ownerLogin = 'dono', ownerPassword = ''
       if (pathname.startsWith('/api/')) await handleApi(req, res, url);
       else await handlePage(req, res, pathname);
     } catch (e) {
-      if (e instanceof V.HttpError) return send(res, e.status, { erro: e.message });
+      if (e instanceof V.HttpError) return send(res, e.status, { erro: e.message, ...(e.admin ? { semPermissao: true } : {}) });
       log(`Erro em ${req.method} ${pathname}: ${e.stack || e.message}`);
       return send(res, 500, { erro: 'Erro no servidor' });
     }

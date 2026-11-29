@@ -17,6 +17,7 @@
 const Billing = require('../assets/js/billing.js');
 const Utils = require('../assets/js/utils.js');
 const V = require('./validar.js');
+const U = require('./usuarios.js');
 const Audit = require('./auditoria.js');
 
 const RECENT_CLOSED_MS = 24 * 3600 * 1000;
@@ -27,7 +28,7 @@ const MAX_QTY = 999;
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 const json = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
 
-const toEmployee = (r) => ({ id: r.id, nome: r.nome, ativo: r.ativo });
+const toEmployee = (r) => ({ id: r.id, nome: r.nome, ativo: r.ativo, admin: r.admin });
 const toProduct = (r) => ({ id: r.id, nome: r.nome, precoCentavos: r.preco_centavos });
 const toOrder = (r) => ({
   id: r.id,
@@ -65,7 +66,7 @@ const productName = (value) => V.text(value, { field: 'Produto', min: 2, max: 80
 const employeeName = (value) => V.text(value, { field: 'Nome do funcionário', min: 2, max: 40 });
 const price = (value) => V.integer(value, { field: 'Preço em centavos', min: 0, max: MAX_PRICE_CENTS });
 
-function createOperation({ db }) {
+function createOperation({ db, secret }) {
   function mutate(est, work) {
     return db.tx(async (c) => {
       const { rows } = await c.query(
@@ -131,11 +132,12 @@ function createOperation({ db }) {
     return Billing.bill({ items: [...items.values()] }, products);
   }
 
-  /** Nomes iguais entre ativos viram um erro claro. */
+  /** Nomes (ou logins) repetidos viram um erro claro. */
   async function unique(message, work) {
     try {
       return await work();
     } catch (e) {
+      if (e.code === '23505' && /login/.test(e.constraint || '')) U.loginTaken(e);
       if (e.code === '23505') V.fail(409, message);
       throw e;
     }
@@ -215,18 +217,39 @@ function createOperation({ db }) {
     });
   }
 
-  /* ---------- Equipe (gerência) ---------- */
+  /* ---------- Equipe e usuários (só admin) ---------- */
   const DUPLICATE_EMPLOYEE = 'Já existe um funcionário ativo com esse nome.';
 
-  function addEmployee(est, body) {
+  const flag = (value, field) => {
+    if (value !== undefined && typeof value !== 'boolean') V.fail(400, `${field}: valor inválido.`);
+    return value;
+  };
+
+  /** A equipe com login, senha (para o admin ver) e quem está online. */
+  function listUsers(est) {
+    return db.snapshot(async (c) => {
+      const owner = await one(c, 'SELECT dono_id FROM estabelecimentos WHERE id = $1', [est]);
+      const { rows } = await c.query(
+        'SELECT * FROM funcionarios WHERE estabelecimento_id = $1 ORDER BY ativo DESC, nome_chave', [est]
+      );
+      return { usuarios: rows.map((r) => U.adminView(r, owner, secret)) };
+    });
+  }
+
+  /** Cria um usuário com login e senha. Admin tem o mesmo poder do dono. */
+  async function addEmployee(est, body) {
     const id = V.id(body.id);
     const nome = employeeName(body.nome);
+    const login = U.validLogin(body.login);
+    const { hash, cripto } = await U.credentials(U.validPassword(body.senha), secret);
+    const admin = flag(body.admin, 'Administrador') === true;
     return unique(DUPLICATE_EMPLOYEE, () => mutate(est, async (c) => {
       let found = await findEmployee(c, est, id);
       if (!found) {
         await c.query(
-          'INSERT INTO funcionarios (estabelecimento_id, id, nome, nome_chave) VALUES ($1, $2, $3, $4)',
-          [est, id, nome, Billing.norm(nome)]
+          `INSERT INTO funcionarios (estabelecimento_id, id, nome, nome_chave, login, senha_hash, senha_cripto, admin)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [est, id, nome, Billing.norm(nome), login, hash, cripto, admin]
         );
         found = await findEmployee(c, est, id);
       }
@@ -234,17 +257,44 @@ function createOperation({ db }) {
     }));
   }
 
-  /** Funcionário nunca é apagado, só desativado: o histórico continua com o nome dele. */
-  function updateEmployee(est, id, body) {
-    if (body.ativo !== undefined && typeof body.ativo !== 'boolean') V.fail(400, 'Situação inválida.');
+  /**
+   * Muda nome, login, senha, admin ou situação. Funcionário nunca é apagado, só
+   * desativado: o histórico continua com o nome dele. Trocar a senha (ou
+   * desativar) desconecta a pessoa. Ninguém tira o próprio acesso nem o do dono.
+   */
+  async function updateEmployee(est, id, body, actorId) {
+    const ativo = flag(body.ativo, 'Situação');
+    const admin = flag(body.admin, 'Administrador');
+    const login = body.login === undefined ? undefined : U.validLogin(body.login);
+    const creds = body.senha === undefined ? null : await U.credentials(U.validPassword(body.senha), secret);
     return unique(DUPLICATE_EMPLOYEE, () => mutate(est, async (c) => {
       const found = (await findEmployee(c, est, id)) || V.fail(404, 'Funcionário não encontrado.');
-      const nome = body.nome === undefined ? found.nome : employeeName(body.nome);
-      const ativo = body.ativo === undefined ? found.ativo : body.ativo;
+      const { dono_id: ownerId } = await one(c, 'SELECT dono_id FROM estabelecimentos WHERE id = $1', [est]);
+      const losing = ativo === false || admin === false;
+      if (losing && id === ownerId) V.fail(400, 'O dono do bar não pode ser desativado nem deixar de ser administrador.');
+      if (losing && id === actorId) V.fail(400, 'Você não pode desativar nem tirar o administrador de você mesmo.');
+      if (login && !found.senha_hash && !creds) V.fail(400, 'Defina também uma senha para esse login.');
+
+      const next = {
+        nome: body.nome === undefined ? found.nome : employeeName(body.nome),
+        login: login ?? found.login,
+        ativo: ativo ?? found.ativo,
+        admin: admin ?? found.admin
+      };
       await c.query(
-        'UPDATE funcionarios SET nome = $3, nome_chave = $4, ativo = $5 WHERE estabelecimento_id = $1 AND id = $2',
-        [est, id, nome, Billing.norm(nome), ativo]
+        `UPDATE funcionarios SET nome = $3, nome_chave = $4, ativo = $5, login = $6, admin = $7,
+           senha_hash = COALESCE($8, senha_hash), senha_cripto = COALESCE($9, senha_cripto),
+           versao_sessao = versao_sessao + $10
+         WHERE estabelecimento_id = $1 AND id = $2`,
+        [
+          est, id, next.nome, Billing.norm(next.nome), next.ativo, next.login, next.admin,
+          creds?.hash ?? null, creds?.cripto ?? null, creds || (found.ativo && !next.ativo) ? 1 : 0
+        ]
       );
+      // O login do dono é também o identificador do bar no painel da plataforma
+      if (id === ownerId && next.login !== found.login) {
+        await c.query('UPDATE estabelecimentos SET login = $2 WHERE id = $1', [est, next.login]);
+      }
       return { funcionario: toEmployee(await findEmployee(c, est, id)) };
     }));
   }
@@ -474,7 +524,7 @@ function createOperation({ db }) {
 
   return {
     data, history,
-    addEmployee, updateEmployee,
+    listUsers, addEmployee, updateEmployee,
     addProduct, updateProduct, removeProduct,
     openTab, updateTab, removeTab,
     addOrder, cancelOrder,

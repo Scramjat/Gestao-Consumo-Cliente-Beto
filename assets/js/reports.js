@@ -1,8 +1,6 @@
 /* =========================================================
    Relatórios da gerência: métricas e planilha do Excel
-   Os dados são buscados com a liberação do PIN e apagados da
-   tela ao fechar. Quando a liberação vence, o PIN é pedido de
-   novo.
+   Só administradores. Os dados são apagados da tela ao fechar.
    ========================================================= */
 
 const Reports = (() => {
@@ -32,7 +30,7 @@ const Reports = (() => {
       ate: new Date(Date.now() + DAY_MS).toISOString(),
       abertas: '1'
     });
-    const data = await Api.request('GET', `/api/gerencia/historico?${params}`, { manager: true, retry: 1 });
+    const data = await Api.request('GET', `/api/gerencia/historico?${params}`, { retry: 1 });
     return Store.fromServer(data);
   }
 
@@ -44,11 +42,12 @@ const Reports = (() => {
     els.sub.textContent = '';
   }
 
-  /** Sem o PIN válido não há relatório. */
+  /** Deixou de ser admin (ou o bar foi suspenso): fecha o relatório. */
   function handle(error, onOther) {
     if (error.status === 403) {
       UI.Modal.close(els.dialog);
-      Manage.expired(error.message);
+      if (error.noPermission) Manage.expired(error.message);
+      else Api.block(error.message);
     } else if (Api.hasSession()) {
       onOther(error.message);
     }

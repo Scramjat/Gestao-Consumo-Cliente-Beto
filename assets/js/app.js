@@ -611,6 +611,7 @@
     els.dbBanner.hidden = true;
     UI.reset();
     render();
+    Waiter.render();
     Store.start();
     requestAnimationFrame(() => UI.moveThumb(els.filterGroup));
   }
@@ -791,7 +792,6 @@
     // Formulário de consumo
     els.itemForm.addEventListener('submit', (e) => { e.preventDefault(); saveItem(false); });
     $('#btnItemAnother').addEventListener('click', () => saveItem(true));
-    $('#itemWaiterChange').addEventListener('click', () => { Waiter.choose(); });
     els.itemForm.querySelectorAll('[data-step]').forEach((btn) =>
       btn.addEventListener('click', () => stepQty(Number(btn.dataset.step))));
     els.itemQty.addEventListener('blur', () => { els.itemQty.value = readQty(); });
@@ -876,7 +876,7 @@
     $('#btnLogout').addEventListener('click', async () => {
       const ok = await UI.confirm({
         title: 'Sair deste aparelho?',
-        message: 'Para voltar, será preciso o usuário e a senha do estabelecimento.',
+        message: 'Para voltar, será preciso entrar de novo com um usuário e uma senha.',
         confirmText: 'Sair',
         tone: 'primary',
         icon: 'unlink'

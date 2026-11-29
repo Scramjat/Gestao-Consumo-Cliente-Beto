@@ -1,75 +1,87 @@
 /* =========================================================
-   Quem está atendendo neste aparelho
-   Cada pedido sai no nome do funcionário escolhido aqui.
+   Quem está logado neste aparelho
+   Cada pedido sai no nome de quem entrou. O botão do topo mostra
+   a pessoa e abre "Minha conta" (trocar a própria senha, sair).
    ========================================================= */
 
 const Waiter = (() => {
   const $ = (sel) => document.querySelector(sel);
-  const esc = Utils.escapeHTML;
 
-  const dialog = $('#waiterDialog');
-  const list = $('#waiterList');
-  const empty = $('#waiterEmpty');
-  const chip = $('#btnWaiter');
-  const chipName = $('#waiterName');
+  const els = {
+    dialog: $('#waiterDialog'),
+    chip: $('#btnWaiter'),
+    chipName: $('#waiterName'),
+    name: $('#accountName'),
+    login: $('#accountLogin'),
+    role: $('#accountRole'),
+    form: $('#accountForm'),
+    password: $('#accountPassword'),
+    error: $('#accountError'),
+    toggle: $('#accountToggle'),
+    manage: $('#btnManage')
+  };
 
-  let waiting = null;     // quem pediu a escolha e está esperando a resposta
-  let shown = '';
-
-  function renderList() {
-    const people = Store.activeEmployees();
-    const current = Store.waiter()?.id;
-    const html = people.map((p) => `
-      <li><button type="button" class="waiter-option${p.id === current ? ' is-active' : ''}" data-id="${p.id}" style="--hue:${Utils.hue(p.name)}">
-        <span class="avatar" aria-hidden="true">${esc(Utils.initials(p.name))}</span>
-        <span>${esc(p.name)}</span>
-      </button></li>`).join('');
-    // Só redesenha se mudou, para a atualização automática não tirar o botão debaixo do dedo
-    if (html !== shown) {
-      list.innerHTML = html;
-      shown = html;
-    }
-    empty.hidden = people.length > 0;
-  }
+  const roleText = (u) => (u.dono ? 'Dono (administrador)' : u.admin ? 'Administrador' : 'Colaborador');
 
   function render() {
-    const current = Store.waiter();
-    chipName.textContent = current ? current.name : 'Escolher';
-    chip.classList.toggle('is-empty', !current);
-    if (dialog.open) renderList();
+    const user = Api.user();
+    els.chipName.textContent = user ? user.nome : '—';
+    els.chip.classList.toggle('is-empty', !user);
+    // A administração só aparece para quem é admin
+    els.manage.hidden = !user?.admin;
+    if (els.dialog.open && user) fill(user);
   }
 
-  function finish(result) {
-    const done = waiting;
-    waiting = null;
-    done?.(result);
+  function fill(user) {
+    els.name.textContent = user.nome;
+    els.login.textContent = user.login;
+    els.role.textContent = roleText(user);
   }
 
-  /** Abre a escolha. Resolve com o funcionário, ou null se a pessoa desistir. */
+  /** Abre "Minha conta". */
   function choose() {
-    finish(null);
-    renderList();
-    UI.Modal.open(dialog);
-    return new Promise((resolve) => { waiting = resolve; });
+    const user = Api.user();
+    if (!user) return Promise.resolve(null);
+    fill(user);
+    els.form.reset();
+    els.password.type = 'password';
+    els.toggle.textContent = 'Mostrar';
+    els.error.textContent = '';
+    UI.Modal.open(els.dialog);
+    return Promise.resolve(Store.waiter());
   }
 
-  /** Garante que há alguém escolhido antes de uma ação. */
-  const ensure = async () => Store.waiter() || choose();
+  /** Antes de uma ação: quem atende é sempre quem está logado. */
+  const ensure = async () => Store.waiter();
 
   function bind() {
-    UI.Modal.bind(dialog);
-    chip.addEventListener('click', () => { choose(); });
-    list.addEventListener('click', (e) => {
-      const btn = e.target.closest('.waiter-option');
-      if (!btn) return;
-      Store.setWaiter(btn.dataset.id);
-      finish(Store.waiter());
-      UI.Modal.close(dialog);
+    UI.Modal.bind(els.dialog);
+    els.chip.addEventListener('click', () => { choose(); });
+    els.toggle.addEventListener('click', () => {
+      const show = els.password.type === 'password';
+      els.password.type = show ? 'text' : 'password';
+      els.toggle.textContent = show ? 'Ocultar' : 'Mostrar';
+      els.password.focus();
     });
-    dialog.addEventListener('close', () => finish(null));
-    $('#waiterManage').addEventListener('click', () => {
-      UI.Modal.close(dialog);
-      Manage.open('team');
+    els.password.addEventListener('input', () => { els.error.textContent = ''; });
+    els.form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const value = els.password.value.trim();
+      if (value.length < 6) {
+        els.error.textContent = 'A senha precisa ter pelo menos 6 caracteres.';
+        return;
+      }
+      UI.whileBusy(els.form.querySelector('[type="submit"]'), async () => {
+        try {
+          await Api.changeOwnPassword(value);
+        } catch (err) {
+          els.error.textContent = err.message;
+          return;
+        }
+        els.form.reset();
+        UI.Modal.close(els.dialog);
+        UI.toast('Senha trocada. Seus outros aparelhos precisam entrar de novo.', { type: 'success', duration: 6000 });
+      });
     });
     Store.subscribe(render);
   }
