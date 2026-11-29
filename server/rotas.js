@@ -110,6 +110,7 @@ function createRoutes({ establishments, operation, owner, limiter }) {
     ({ est, query }) => operation.closedEvents(est.id, query.get('de'), query.get('ate')));
   route('GET', '/api/eventos/:id/comandas', 'equipe', ({ est, params }) => operation.eventTabs(est.id, params.id));
 
+  route('GET', '/api/minha-senha', 'equipe', ({ user }) => establishments.ownPassword(user));
   route('PUT', '/api/minha-senha', 'equipe', ({ est, user, body }) => establishments.setOwnPassword(est, user, body.senha));
 
   // Quem fez a ação é sempre quem está logado

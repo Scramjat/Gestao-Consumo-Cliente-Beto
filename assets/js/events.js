@@ -79,14 +79,24 @@ const Events = (() => {
 
   const two = (n) => String(n).padStart(2, '0');
   const hour = (iso) => { const d = new Date(iso); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
-  const day = (iso) => new Date(iso).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
+  /** "sex., 29/11" ou, com o ano, "sex., 29/11/2026" */
+  const day = (iso, year = false) => new Date(iso).toLocaleDateString('pt-BR', {
+    weekday: 'short', day: '2-digit', month: '2-digit', ...(year ? { year: 'numeric' } : {})
+  });
 
-  /** "sex., 29/11 · 21:00 às 03:00" ou, sem horário, "Sem horário · criado sex., 29/11 às 20:10" */
+  /**
+   * "sex., 29/11 · 21:00 às 03:00" ou, sem horário, "Sem horário · criado sex., 29/11 às 20:10".
+   * Encerrado: com o ano, pois pode ser de outro ano.
+   */
   function when(ev) {
-    if (!ev.start) return `Sem horário · criado ${day(ev.createdAt)} às ${hour(ev.createdAt)}`;
+    const year = !!ev.closedAt;
+    if (!ev.start) return `Sem horário · criado ${day(ev.createdAt, year)} às ${hour(ev.createdAt)}`;
     const crosses = new Date(ev.start).toDateString() !== new Date(ev.end).toDateString();
-    return `${day(ev.start)} · ${hour(ev.start)} às ${hour(ev.end)}${crosses ? ' (dia seguinte)' : ''}`;
+    return `${day(ev.start, year)} · ${hour(ev.start)} às ${hour(ev.end)}${crosses ? ' (dia seguinte)' : ''}`;
   }
+
+  /** "Encerrado em 29/11/2026 às 03:10" */
+  const closedWhen = (ev) => `Encerrado em ${new Date(ev.closedAt).toLocaleDateString('pt-BR')} às ${hour(ev.closedAt)}`;
 
   /** Quantas comandas o evento tem (o servidor conta, inclusive as dos encerrados antigos). */
   function counts(ev) {
@@ -135,6 +145,7 @@ const Events = (() => {
             <h3 class="client-card__name" title="${esc(ev.name)}">${esc(ev.name)}</h3>
             <div class="client-card__meta">
               <span class="meta">${Icons.svg('clock')} ${esc(when(ev))}</span>
+              ${ev.closedAt ? `<span class="meta">${Icons.svg('check')} ${esc(closedWhen(ev))}</span>` : ''}
               <span class="meta">${Icons.svg('user')} ${esc(people)}</span>
             </div>
           </div>
@@ -159,7 +170,7 @@ const Events = (() => {
     running: ['Nenhum evento em andamento', 'Crie o evento da noite ou entre num agendado quando ele começar.'],
     scheduled: ['Nenhum evento agendado', 'Eventos com data e horário no futuro aparecem aqui.'],
     pending: ['Nenhum evento pendente', 'Aqui ficam os eventos que passaram de 24 horas sem ser encerrados.'],
-    closed: ['Nenhum evento encerrado', 'Aqui aparecem os encerrados no último mês. Para outros meses, use o filtro acima.']
+    closed: ['Nenhum evento encerrado', 'Aqui aparecem os encerrados no último mês. Para outros dias, use o filtro acima.']
   };
 
   /** Encerrados mostrados: os do filtro de meses, ou os do último mês. */
@@ -179,7 +190,7 @@ const Events = (() => {
     const groups = { running: [], scheduled: [], pending: [], closed: closedList() };
     for (const ev of events) if (!ev.closedAt) groups[status(ev)].push(ev);
     for (const [kind, el] of Object.entries(els.counts)) UI.setStat(el, groups[kind].length);
-    els.closedHint.textContent = Store.archivedEvents() ? 'Nos meses do filtro' : 'No último mês';
+    els.closedHint.textContent = Store.archivedEvents() ? 'Nos dias do filtro' : 'No último mês';
 
     els.add.hidden = !isAdmin();
     els.emptyAdd.hidden = !isAdmin();
@@ -377,21 +388,23 @@ const Events = (() => {
     }
   }
 
-  /* ---------- Encerrados de outros meses ---------- */
-  const monthStart = (value) => { const [y, m] = value.split('-').map(Number); return new Date(y, m - 1, 1); };
+  /* ---------- Encerrados de outros dias ---------- */
+  // "2026-11-29" no fuso do aparelho
+  const dayStart = (value) => { const [y, m, d] = value.split('-').map(Number); return new Date(y, m - 1, d); };
 
+  /** Busca pela data do evento: o início, ou a criação quando não tem horário. */
   async function searchArchive(e) {
     e.preventDefault();
     els.archiveError.textContent = '';
     const from = els.archiveFrom.value;
     const to = els.archiveTo.value || from;
-    if (!from) { els.archiveError.textContent = 'Escolha o mês inicial.'; return; }
-    if (to < from) { els.archiveError.textContent = 'O mês final precisa ser depois do inicial.'; return; }
-    const end = monthStart(to);
-    end.setMonth(end.getMonth() + 1);   // até o fim do mês final
+    if (!from) { els.archiveError.textContent = 'Escolha o dia inicial.'; return; }
+    if (to < from) { els.archiveError.textContent = 'O dia final precisa ser igual ou depois do inicial.'; return; }
+    const end = dayStart(to);
+    end.setDate(end.getDate() + 1);   // até o fim do dia final
     await UI.whileBusy(els.archiveForm.querySelector('[type="submit"]'), async () => {
       try {
-        const found = await Store.searchClosed(monthStart(from).toISOString(), end.toISOString());
+        const found = await Store.searchClosed(dayStart(from).toISOString(), end.toISOString());
         UI.toast(`${Utils.plural(found.length, 'evento encerrado', 'eventos encerrados')} no período`, { type: 'info' });
       } catch (err) {
         els.archiveError.textContent = err.message;

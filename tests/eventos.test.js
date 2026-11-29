@@ -198,8 +198,12 @@ test('a tela recebe os eventos abertos e os encerrados nas últimas 24h, com as 
   const tabs = await app.ok('GET', `/api/eventos/${antigo.id}/comandas`, { token: bar.ana.token });
   assert.deepEqual(tabs.comandas.map((c) => [c.cliente, c.pedidos.length]), [['Velho', 1]]);
 
-  // Encerrado há mais de um mês: sai da lista; o filtro de meses acha
-  await app.query("UPDATE noites SET encerrada_em = now() - interval '40 days' WHERE id = $1", [antigo.id]);
+  // Encerrado há mais de um mês: sai da lista; o filtro acha pela data do evento (o início)
+  await app.query(
+    `UPDATE noites SET inicio = now() - interval '41 days', fim = now() - interval '41 days' + interval '5 hours',
+       encerrada_em = now() - interval '40 days' WHERE id = $1`,
+    [antigo.id]
+  );
   await bump();
   data = await bar.read();
   assert.deepEqual(data.eventos.map((e) => e.nome), ['Atual']);
@@ -207,6 +211,12 @@ test('a tela recebe os eventos abertos e os encerrados nas últimas 24h, com as 
   const found = await app.ok('GET', range(-60 * 24 * HOUR, 0), { token: bar.ana.token });
   assert.deepEqual(found.eventos.map((e) => [e.nome, e.comandas, e.abertas]), [['Antigo', 1, 0]]);
   assert.equal((await app.ok('GET', range(-20 * 24 * HOUR, 0), { token: bar.ana.token })).eventos.length, 0);
+  // Um dia só: o dia do evento
+  assert.equal((await app.ok('GET', range(-41.5 * 24 * HOUR, -40.5 * 24 * HOUR), { token: bar.ana.token })).eventos.length, 1);
+  // Sem horário: vale o dia da criação
+  await app.query("UPDATE noites SET inicio = NULL, fim = NULL, criada_em = now() - interval '50 days' WHERE id = $1", [antigo.id]);
+  assert.equal((await app.ok('GET', range(-51 * 24 * HOUR, -49 * 24 * HOUR), { token: bar.ana.token })).eventos.length, 1);
+  assert.equal((await app.ok('GET', range(-42 * 24 * HOUR, -40 * 24 * HOUR), { token: bar.ana.token })).eventos.length, 0);
   assert.equal((await app.call('GET', range(0, -HOUR), { token: bar.ana.token })).status, 400);
   assert.equal((await app.call('GET', range(-800 * 24 * HOUR, 0), { token: bar.ana.token })).status, 400);
 

@@ -109,14 +109,14 @@
 
       <!-- Encerrados de outros meses -->
       <form class="event-archive" id="eventArchive" novalidate hidden>
-        <span class="event-archive__label">Encerrados de outros meses:</span>
+        <span class="event-archive__label">Buscar encerrados pela data do evento:</span>
         <label class="field">
           <span class="field__label">De</span>
-          <input type="month" id="archiveFrom">
+          <input type="date" id="archiveFrom">
         </label>
         <label class="field">
           <span class="field__label">Até</span>
-          <input type="month" id="archiveTo">
+          <input type="date" id="archiveTo">
         </label>
         <button type="submit" class="btn btn--primary btn--sm">Buscar</button>
         <button type="button" class="btn btn--ghost btn--sm" id="archiveReset" hidden>Voltar ao último mês</button>
@@ -462,6 +462,7 @@
           <dt>Nome</dt><dd id="accountName"></dd>
           <dt>Login</dt><dd id="accountLogin"></dd>
           <dt>Acesso</dt><dd id="accountRole"></dd>
+          <dt>Senha</dt><dd><span id="accountSecret" class="user__secret">••••••</span> <button type="button" class="acting__change" id="accountReveal">Mostrar</button></dd>
         </dl>
         <label class="field">
           <span class="field__label">Nova senha <span class="field__hint">(6 caracteres ou mais)</span></span>

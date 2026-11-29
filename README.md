@@ -12,7 +12,7 @@ Cada estabelecimento tem a própria equipe (cada pessoa com o próprio login), o
 4. A primeira tela são os **eventos** (a noite ou o dia de trabalho), com quatro botões no alto, como na tela das comandas: **Em andamento**, **Agendados**, **Pendentes** e **Encerrados**. Um admin cria o evento com nome e, se quiser, data, início e fim (fim antes do início = dia seguinte); ou marca **Não quero informar data e horário**. A hora da criação é sempre gravada.
    - **Agendado:** tem início no futuro; as comandas só abrem a partir dele.
    - **Pendente:** passou **24 horas do início** (sem horário, **da criação**) e não foi encerrado. Não abre comanda nova; as abertas continuam até serem pagas e o evento ser encerrado.
-   - **Encerrados:** mostra os do **último mês**. Para outros, o filtro **De / Até** (meses) busca os encerrados naquele período (até 2 anos de uma vez).
+   - **Encerrados:** mostra os do **último mês**, com o ano e o dia do encerramento. Para outros, o filtro **De / Até** (dias) busca pela **data do evento**: o início ou, sem horário, o dia da criação (até 2 anos de uma vez).
    - Clicar no evento entra nele; **Eventos**, no alto, volta para a lista. O aparelho lembra em que evento estava.
 5. Dentro do evento, **Novo cliente** abre a comanda: digite o nome (ou o CPF) e **escolha um cliente cadastrado** na lista; o CPF vem do cadastro. Cada cliente tem no máximo uma comanda aberta por evento. Mesa e garçom responsável são escolhidos ali e podem ser trocados em **Editar**.
 6. **+ Consumo** lança o pedido no nome de quem está logado. **+** lança mais um; **−** cancela uma unidade do pedido mais recente.
@@ -36,7 +36,7 @@ Os aparelhos se atualizam sozinhos a cada 4 segundos. O sistema precisa de inter
 | Colaborador | `/`, com o próprio login e senha | Abre contas, lança e cancela pedidos, encerra e reabre; troca a própria senha |
 
 - O **login é único entre todos os bares**. Se "joao" já existir, escolha outro (ex.: `joao.beto`).
-- Senhas com **6 caracteres ou mais**. Cada um troca a própria em **Minha conta** (o nome no topo).
+- Senhas com **6 caracteres ou mais**. Cada um **vê** e troca a própria em **Minha conta** (o nome no topo), inclusive quem não é admin.
 - Um admin tem **o mesmo poder do dono**: cria usuários, promove outros a admin, vê e troca as senhas de todos. Ninguém consegue desativar nem tirar o admin **do dono** (nem de si mesmo).
 - **Usuários** mostra, para o admin, o login e a senha de cada um (escondida até clicar em **Mostrar**) e quem está **online agora** (atividade nos últimos 3 minutos).
 - As senhas ficam com hash (para conferir a entrada) e **criptografadas** (para o admin e a plataforma verem). A chave sai do `SESSION_SECRET`, que não fica no banco nem nas cópias: quem tiver só o banco não lê as senhas. Se o `SESSION_SECRET` mudar, as entradas continuam funcionando, mas as senhas deixam de aparecer até serem trocadas.

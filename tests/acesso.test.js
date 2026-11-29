@@ -127,13 +127,16 @@ test('ninguém tira o acesso do dono nem o próprio; trocar a própria senha dev
   assert.equal((await app.call('GET', '/api/dados', { token })).status, 401);
   await app.ok('GET', '/api/dados', { token: r.token });
 
-  // Qualquer um troca a própria senha
+  // Qualquer um vê e troca a própria senha
   const ana = bar.employees[0];
+  assert.deepEqual(await app.ok('GET', '/api/minha-senha', { token: ana.token }), { senha: 'senha-func' });
   assert.equal((await app.call('PUT', '/api/minha-senha', { token: ana.token, body: { senha: '123' } })).status, 400);
   const nova = await app.ok('PUT', '/api/minha-senha', { token: ana.token, body: { senha: 'nova-senha-ana' } });
   assert.equal((await app.call('GET', '/api/dados', { token: ana.token })).status, 401);
   await app.ok('GET', '/api/dados', { token: nova.token });
   await app.ok('POST', '/api/login', { body: { usuario: ana.login, senha: 'nova-senha-ana' } });
+  assert.equal((await app.ok('GET', '/api/minha-senha', { token: nova.token })).senha, 'nova-senha-ana');
+  assert.equal((await app.call('GET', '/api/minha-senha')).status, 401);
 });
 
 test('suspender corta o acesso de todos na hora; reativar devolve', async () => {

@@ -18,8 +18,35 @@ const Waiter = (() => {
     password: $('#accountPassword'),
     error: $('#accountError'),
     toggle: $('#accountToggle'),
+    secret: $('#accountSecret'),
+    reveal: $('#accountReveal'),
     manage: $('#btnManage')
   };
+
+  let secret;           // a própria senha, só enquanto a janela está aberta (undefined = ainda não veio)
+  let secretShown = false;
+
+  function paintSecret() {
+    els.reveal.hidden = secret === null;
+    if (secret === null) {
+      els.secret.textContent = 'Senha antiga: não dá para ver. Troque abaixo para poder ver depois.';
+      return;
+    }
+    els.secret.textContent = secretShown && secret !== undefined ? secret : '••••••';
+    els.reveal.textContent = secretShown ? 'Ocultar' : 'Mostrar';
+  }
+
+  async function loadSecret() {
+    secret = undefined;
+    secretShown = false;
+    paintSecret();
+    try {
+      secret = await Api.ownPassword();
+    } catch {
+      secret = undefined;
+    }
+    paintSecret();
+  }
 
   const roleText = (u) => (u.dono ? 'Dono (administrador)' : u.admin ? 'Administrador' : 'Colaborador');
 
@@ -47,6 +74,7 @@ const Waiter = (() => {
     els.password.type = 'password';
     els.toggle.textContent = 'Mostrar';
     els.error.textContent = '';
+    loadSecret();
     UI.Modal.open(els.dialog);
     return Promise.resolve(Store.waiter());
   }
@@ -57,6 +85,16 @@ const Waiter = (() => {
   function bind() {
     UI.Modal.bind(els.dialog);
     els.chip.addEventListener('click', () => { choose(); });
+    els.reveal.addEventListener('click', () => {
+      secretShown = !secretShown;
+      paintSecret();
+    });
+    // Ao fechar, a senha some da tela
+    els.dialog.addEventListener('close', () => {
+      secret = undefined;
+      secretShown = false;
+      paintSecret();
+    });
     els.toggle.addEventListener('click', () => {
       const show = els.password.type === 'password';
       els.password.type = show ? 'text' : 'password';

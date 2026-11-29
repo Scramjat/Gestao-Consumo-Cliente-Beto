@@ -138,6 +138,9 @@ const Api = (() => {
       if (session && token) saveSession({ ...session, token });
     },
 
+    /** A própria senha (null se for antiga, de antes de dar para ver). */
+    ownPassword: async () => (await request('GET', '/api/minha-senha', { retry: 1 })).senha,
+
     async changeOwnPassword(senha) {
       const data = await request('PUT', '/api/minha-senha', { body: { senha } });
       saveSession({ ...session, token: data.token });

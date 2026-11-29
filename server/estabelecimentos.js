@@ -237,6 +237,9 @@ function createEstablishments({ db, secret, log = () => {} }) {
     return { token: sessionToken(rows[0], est) };
   }
 
+  /** A própria senha, para a pessoa ver em Minha conta (null se for antiga, de antes de dar para ver). */
+  const ownPassword = (user) => ({ senha: Auth.decrypt(user.senha_cripto, secret) });
+
   /** Sessão nova para quem acabou de trocar a própria senha pela tela de usuários. */
   const freshToken = async (est, userId) => {
     const { rows } = await db.query(
@@ -391,7 +394,7 @@ function createEstablishments({ db, secret, log = () => {} }) {
   };
 
   return {
-    publicInfo, migrate, login, fromToken, setOwnPassword, freshToken,
+    publicInfo, migrate, login, fromToken, setOwnPassword, ownPassword, freshToken,
     list, details, lastCopy, create, update, setOwnerPassword, remove, platform
   };
 }

@@ -712,7 +712,10 @@ function createOperation({ db, secret }) {
     });
   }
 
-  /** Encerrados num período (o filtro de meses da tela), mais recentes primeiro. */
+  /**
+   * Encerrados cuja data do evento (o início, ou a criação sem horário) cai no
+   * período do filtro da tela. Mais recentes primeiro.
+   */
   function closedEvents(est, de, ate) {
     const from = Date.parse(de);
     const to = Date.parse(ate);
@@ -720,8 +723,9 @@ function createOperation({ db, secret }) {
     if (to - from > MAX_ARCHIVE_MS) V.fail(400, 'Escolha um período de no máximo 2 anos.');
     return db.snapshot(async (c) => ({
       eventos: (await c.query(
-        `${NIGHTS} WHERE n.estabelecimento_id = $1 AND n.encerrada_em >= $2 AND n.encerrada_em < $3
-          ORDER BY n.encerrada_em DESC, n.id LIMIT 500`,
+        `${NIGHTS} WHERE n.estabelecimento_id = $1 AND n.encerrada_em IS NOT NULL
+            AND coalesce(n.inicio, n.criada_em) >= $2 AND coalesce(n.inicio, n.criada_em) < $3
+          ORDER BY coalesce(n.inicio, n.criada_em) DESC, n.id LIMIT 500`,
         [est, new Date(from).toISOString(), new Date(to).toISOString()]
       )).rows.map(toEvent)
     }));
