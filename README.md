@@ -9,11 +9,15 @@ Cada estabelecimento tem a própria equipe (cada pessoa com o próprio login), o
 1. A plataforma cria o estabelecimento em `/plataforma`, com o **login e a senha do dono** do bar (escolhidos por ela).
 2. O dono entra em `/` no tablet ou celular. Ele é **administrador**: em **Administração** (cadeado, só aparece para admin) cadastra a equipe, os **clientes**, os produtos e os preços.
 3. Cada pessoa da equipe recebe **login e senha próprios** e entra com eles. Os pedidos saem no nome de quem está logado. Num aparelho compartilhado, quem for usar sai (botão **Sair**) e entra com o próprio login.
-4. A primeira tela são os **eventos** (a noite ou o dia de trabalho). Um admin cria o evento com nome, data, início e fim (fim antes do início = dia seguinte). Pode ser **agendado** para outro dia: as comandas só abrem a partir do horário de início. Clicar no evento entra nele; **Eventos**, no alto, volta para a lista. O aparelho lembra em que evento estava.
+4. A primeira tela são os **eventos** (a noite ou o dia de trabalho), com quatro botões no alto, como na tela das comandas: **Em andamento**, **Agendados**, **Pendentes** e **Encerrados**. Um admin cria o evento com nome e, se quiser, data, início e fim (fim antes do início = dia seguinte); ou marca **Não quero informar data e horário**. A hora da criação é sempre gravada.
+   - **Agendado:** tem início no futuro; as comandas só abrem a partir dele.
+   - **Pendente:** passou **24 horas do início** (sem horário, **da criação**) e não foi encerrado. Não abre comanda nova; as abertas continuam até serem pagas e o evento ser encerrado.
+   - **Encerrados:** mostra os do **último mês**. Para outros, o filtro **De / Até** (meses) busca os encerrados naquele período (até 2 anos de uma vez).
+   - Clicar no evento entra nele; **Eventos**, no alto, volta para a lista. O aparelho lembra em que evento estava.
 5. Dentro do evento, **Novo cliente** abre a comanda: digite o nome (ou o CPF) e **escolha um cliente cadastrado** na lista; o CPF vem do cadastro. Cada cliente tem no máximo uma comanda aberta por evento. Mesa e garçom responsável são escolhidos ali e podem ser trocados em **Editar**.
 6. **+ Consumo** lança o pedido no nome de quem está logado. **+** lança mais um; **−** cancela uma unidade do pedido mais recente.
 7. **Encerrar** (da comanda) mostra a conta e pede a forma de pagamento: PIX, crédito, débito ou dinheiro (uma por conta; o sistema não calcula troco nem faz fechamento de caixa). As encerradas ficam em **Concluídos** do evento e podem ser reabertas.
-8. **Encerrar evento** (só admin) só funciona quando **todas as comandas do evento já foram pagas**. Evento encerrado não recebe comanda nova nem reabre comanda; um admin pode **Reabrir** o evento. Encerrado, ele fica na lista por 24 horas. Evento sem nenhuma comanda pode ser excluído.
+8. **Encerrar evento** (só admin) só funciona quando **todas as comandas do evento já foram pagas**. Evento encerrado não recebe comanda nova nem reabre comanda; um admin pode **Reabrir** o evento. Evento sem nenhuma comanda pode ser excluído.
 
 ### Clientes
 

@@ -83,7 +83,51 @@
         </div>
         <button class="btn btn--primary btn--lg" id="btnAddEvent" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg> Novo evento</button>
       </div>
+      <!-- Resumo dos eventos: cada card filtra a lista -->
+      <section class="stats stats--events" id="eventStats" aria-label="Eventos">
+        <button class="stat is-active" data-event-filter="running">
+          <span class="stat__label">Em andamento</span>
+          <strong class="stat__value" id="evCountRunning">0</strong>
+          <span class="stat__hint">Eventos abertos agora</span>
+        </button>
+        <button class="stat stat--soon" data-event-filter="scheduled">
+          <span class="stat__label">Agendados</span>
+          <strong class="stat__value" id="evCountScheduled">0</strong>
+          <span class="stat__hint">Ainda vão começar</span>
+        </button>
+        <button class="stat stat--late" data-event-filter="pending">
+          <span class="stat__label">Pendentes</span>
+          <strong class="stat__value" id="evCountPending">0</strong>
+          <span class="stat__hint">Passaram de 24h sem encerrar</span>
+        </button>
+        <button class="stat stat--done" data-event-filter="closed">
+          <span class="stat__label">Encerrados</span>
+          <strong class="stat__value" id="evCountClosed">0</strong>
+          <span class="stat__hint" id="evClosedHint">No último mês</span>
+        </button>
+      </section>
+
+      <!-- Encerrados de outros meses -->
+      <form class="event-archive" id="eventArchive" novalidate hidden>
+        <span class="event-archive__label">Encerrados de outros meses:</span>
+        <label class="field">
+          <span class="field__label">De</span>
+          <input type="month" id="archiveFrom">
+        </label>
+        <label class="field">
+          <span class="field__label">Até</span>
+          <input type="month" id="archiveTo">
+        </label>
+        <button type="submit" class="btn btn--primary btn--sm">Buscar</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="archiveReset" hidden>Voltar ao último mês</button>
+        <small class="field__error" id="archiveError" role="alert"></small>
+      </form>
+
       <section class="client-grid" id="eventList" aria-live="polite"></section>
+      <div class="empty empty--compact" id="eventsNone" hidden>
+        <h2 id="eventsNoneTitle">Nada aqui</h2>
+        <p id="eventsNoneText"></p>
+      </div>
       <div class="empty" id="eventsEmpty" hidden>
         <div class="empty__art" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
@@ -205,7 +249,10 @@
           <span class="field__label">Nome do evento <em>*</em></span>
           <input id="eventName" type="text" maxlength="80" autocomplete="off" placeholder="Ex.: Sexta do pagode">
         </label>
-        <div class="event-times">
+        <label class="user__check">
+          <input type="checkbox" id="eventNoTime"> Não quero informar data e horário
+        </label>
+        <div class="event-times" id="eventTimes">
           <label class="field">
             <span class="field__label">Data <em>*</em></span>
             <input id="eventDate" type="date">
@@ -219,7 +266,7 @@
             <input id="eventEnd" type="time">
           </label>
         </div>
-        <p class="field__note" id="eventHint">Se o fim for antes do início, o evento termina no dia seguinte. Comandas só abrem a partir do início.</p>
+        <p class="field__note" id="eventHint">Se o fim for antes do início, o evento termina no dia seguinte. Comandas só abrem a partir do início. 24 horas depois do início (ou da criação, sem horário) o evento aberto fica pendente.</p>
         <p class="form-error" id="eventError" role="alert"></p>
       </div>
       <footer class="modal__foot">

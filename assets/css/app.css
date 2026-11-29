@@ -216,3 +216,28 @@
   .customer-add { grid-template-columns: 1fr; }
   .customer-add .btn { grid-column: auto; justify-self: stretch; }
 }
+
+/* ---------- Resumo e filtro dos eventos ---------- */
+.stats--events { grid-template-columns: repeat(4, 1fr); }
+.stat--soon .stat__value { color: var(--warning); }
+.stat--late .stat__value { color: var(--danger); }
+.stat--soon.is-active { border-color: var(--warning); box-shadow: 0 0 0 1px var(--warning), var(--shadow-sm); }
+.stat--late.is-active { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger), var(--shadow-sm); }
+.event-archive {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  margin: -6px 0 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.event-archive__label { align-self: center; font-size: 14px; font-weight: 600; }
+.event-archive input { height: 38px; padding: 0 10px; border-radius: 10px; border: 1.5px solid var(--border-strong); background: var(--surface); }
+.event-archive .field__error { flex-basis: 100%; }
+.event-times.is-off { opacity: .45; }
+@media (max-width: 860px) {
+  .stats--events .stat:first-child { grid-column: auto; }
+}

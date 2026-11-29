@@ -127,6 +127,8 @@ const SCHEMA = [
      FOREIGN KEY (estabelecimento_id, encerrada_por) REFERENCES funcionarios (estabelecimento_id, id)
    )`,
   `CREATE INDEX IF NOT EXISTS noites_encerradas ON noites (estabelecimento_id, encerrada_em)`,
+  // Data e horário são opcionais; a hora da criação (criada_em) é sempre gravada
+  `ALTER TABLE noites ALTER COLUMN inicio DROP NOT NULL, ALTER COLUMN fim DROP NOT NULL`,
   // Clientes fixos do bar: a comanda só abre para quem está aqui
   `CREATE TABLE IF NOT EXISTS clientes (
      estabelecimento_id text NOT NULL REFERENCES estabelecimentos (id),

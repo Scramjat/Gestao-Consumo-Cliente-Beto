@@ -16,6 +16,8 @@ const Store = (() => {
   const blank = () => ({ revision: null, employees: [], products: [], events: [], customers: [], clients: [] });
   const eventKey = () => `comanda:evento:${Api.establishment()?.id}`;
   let eventId = null;           // evento aberto neste aparelho (null = lista de eventos)
+  // Encerrados mais antigos: os achados pelo filtro de meses e as comandas de quem entrou num deles
+  const archive = { events: null, tabs: new Map(), loaded: new Map() };
   let state = blank();
   let timer = null;
   let ticks = 0;
@@ -49,7 +51,8 @@ const Store = (() => {
   };
 
   const toEvent = (e) => ({
-    id: e.id, name: e.nome, start: e.inicio, end: e.fim, closedAt: e.encerradaEm, closedBy: e.encerradaPor
+    id: e.id, name: e.nome, start: e.inicio, end: e.fim, createdAt: e.criadaEm,
+    closedAt: e.encerradaEm, closedBy: e.encerradaPor, total: e.comandas, open: e.abertas
   });
   const toCustomer = (c) => ({
     id: c.id, name: c.nome, cpf: c.cpf, phone: c.telefone, email: c.email, note: c.observacao, active: c.ativo
@@ -162,7 +165,9 @@ const Store = (() => {
   const tabBody = ({ customerId, table, responsibleId }) => asWaiter({
     clienteId: customerId, mesa: table, responsavelId: responsibleId
   });
-  const eventBody = ({ name, start, end }) => ({ nome: name, inicio: start, fim: end });
+  const eventBody = ({ name, start, end, noTime }) => (noTime
+    ? { nome: name, semHorario: true }
+    : { nome: name, inicio: start, fim: end });
   const customerBody = ({ name, cpf, phone, email, note, active }) => ({
     nome: name, cpf, telefone: phone, email, observacao: note, ativo: active
   });
@@ -183,6 +188,9 @@ const Store = (() => {
     start() {
       ticks = 0;
       eventId = null;
+      archive.events = null;
+      archive.tabs.clear();
+      archive.loaded.clear();
       try { eventId = localStorage.getItem(eventKey()); } catch { /* ignora */ }
       schedule();
       Api.refreshUser().then(emit, () => {});
@@ -210,10 +218,37 @@ const Store = (() => {
 
     /* ---------- Eventos ---------- */
     events: () => state.events,
-    /** O evento aberto neste aparelho, se ele ainda aparece (não foi excluído nem encerrado há mais de 24h). */
-    currentEvent: () => state.events.find((e) => e.id === eventId) || null,
-    /** Só as comandas do evento aberto. */
-    eventClients: () => state.clients.filter((c) => c.eventId === eventId),
+    /** O evento aberto neste aparelho (da lista ou de um encerrado antigo que foi carregado). */
+    currentEvent: () => state.events.find((e) => e.id === eventId) || archive.loaded.get(eventId) || null,
+    eventId: () => eventId,
+    /** Só as comandas do evento aberto. Encerrado: as carregadas ao entrar nele. */
+    eventClients() {
+      const ev = state.events.find((e) => e.id === eventId) || archive.loaded.get(eventId);
+      if (ev?.closedAt && archive.tabs.has(eventId)) return archive.tabs.get(eventId);
+      return state.clients.filter((c) => c.eventId === eventId);
+    },
+    /** Busca as comandas de um evento (encerrado há mais de 24 horas não vem na atualização). */
+    async loadEvent(id) {
+      const data = await Api.request('GET', `/api/eventos/${id}/comandas`, { retry: 1 });
+      archive.loaded.set(id, toEvent(data.evento));
+      archive.tabs.set(id, data.comandas.map(toClient));
+      emit();
+    },
+    /** Encerrados num período de meses (null = volta para o último mês). */
+    async searchClosed(de, ate) {
+      if (!de) {
+        archive.events = null;
+        emit();
+        return null;
+      }
+      const params = new URLSearchParams({ de, ate });
+      const data = await Api.request('GET', `/api/eventos/encerrados?${params}`, { retry: 1 });
+      archive.events = data.eventos.map(toEvent);
+      emit();
+      return archive.events;
+    },
+    archivedEvents: () => archive.events,
+    hasEventTabs: (id) => archive.tabs.has(id),
     setEvent(id) {
       eventId = id;
       try {
@@ -225,7 +260,13 @@ const Store = (() => {
     addEvent: (id, fields) => send('POST', '/api/eventos', { id, ...eventBody(fields) }),
     updateEvent: (id, fields) => send('PATCH', `/api/eventos/${id}`, eventBody(fields), { retry: 0 }),
     closeEvent: (id) => send('POST', `/api/eventos/${id}/encerrar`),
-    reopenEvent: (id) => send('POST', `/api/eventos/${id}/reabrir`),
+    async reopenEvent(id) {
+      // Reaberto: as comandas voltam a vir na atualização
+      archive.tabs.delete(id);
+      archive.loaded.delete(id);
+      if (archive.events) archive.events = archive.events.filter((e) => e.id !== id);
+      return send('POST', `/api/eventos/${id}/reabrir`);
+    },
     removeEvent: (id) => send('DELETE', `/api/eventos/${id}`, undefined, { retry: 0 }),
 
     /* ---------- Clientes fixos ---------- */

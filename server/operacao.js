@@ -25,6 +25,9 @@ const MAX_HISTORY_MS = 367 * 24 * 3600 * 1000;
 const MAX_PRICE_CENTS = 10000000;   // R$ 100.000,00
 const MAX_QTY = 999;
 const MAX_EVENT_MS = 48 * 3600 * 1000;    // um evento dura no máximo 2 dias
+const PENDING_MS = 24 * 3600 * 1000;      // 24h depois do início (ou da criação, sem horário): pendente
+const CLOSED_SHOWN_MS = 30 * 24 * 3600 * 1000;   // encerrados que a tela mostra sem filtro
+const MAX_ARCHIVE_MS = 25 * 31 * 24 * 3600 * 1000;   // filtro de encerrados: até uns 2 anos
 
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 const json = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
@@ -44,10 +47,20 @@ const toEvent = (r) => ({
   nome: r.nome,
   inicio: iso(r.inicio),
   fim: iso(r.fim),
+  criadaEm: iso(r.criada_em),
   criadaPor: r.criada_por,
   encerradaEm: iso(r.encerrada_em),
-  encerradaPor: r.encerrada_por || null
+  encerradaPor: r.encerrada_por || null,
+  comandas: r.total ?? 0,
+  abertas: r.abertas ?? 0
 });
+
+/** Evento com quantas comandas tem e quantas estão abertas. */
+const NIGHTS = `SELECT n.*,
+    (SELECT count(*) FROM comandas t WHERE t.estabelecimento_id = n.estabelecimento_id AND t.noite_id = n.id)::int AS total,
+    (SELECT count(*) FROM comandas t WHERE t.estabelecimento_id = n.estabelecimento_id AND t.noite_id = n.id
+       AND t.encerrada_em IS NULL)::int AS abertas
+  FROM noites n`;
 const toCustomer = (r) => ({
   id: r.id,
   nome: r.nome,
@@ -99,16 +112,26 @@ function moment(value, field) {
   return new Date(ms);
 }
 
-/** Nome, início e fim do evento. O fim é depois do início, no máximo 2 dias. */
+/**
+ * Nome e, se informados, início e fim. `semHorario: true` apaga a data e os
+ * horários. O fim é depois do início, no máximo 2 dias.
+ */
 function eventFields(body, current = {}) {
   const nome = body.nome === undefined ? current.nome : V.text(body.nome, { field: 'Nome do evento', min: 2, max: 80 });
-  const inicio = body.inicio === undefined ? current.inicio : moment(body.inicio, 'Início');
-  const fim = body.fim === undefined ? current.fim : moment(body.fim, 'Fim');
-  if (!nome || !inicio || !fim) V.fail(400, 'Preencha o nome, a data e os horários do evento.');
-  if (fim <= inicio) V.fail(400, 'O fim precisa ser depois do início.');
-  if (fim - inicio > MAX_EVENT_MS) V.fail(400, 'Um evento dura no máximo 2 dias.');
+  if (!nome) V.fail(400, 'Digite o nome do evento.');
+  if (body.semHorario !== undefined && typeof body.semHorario !== 'boolean') V.fail(400, 'Horário: valor inválido.');
+  if (body.semHorario === true) return { nome, inicio: null, fim: null };
+  const inicio = body.inicio === undefined ? current.inicio ?? null : moment(body.inicio, 'Início');
+  const fim = body.fim === undefined ? current.fim ?? null : moment(body.fim, 'Fim');
+  if (!inicio !== !fim) V.fail(400, 'Informe o início e o fim, ou marque que não quer informar.');
+  if (inicio && fim <= inicio) V.fail(400, 'O fim precisa ser depois do início.');
+  if (inicio && fim - inicio > MAX_EVENT_MS) V.fail(400, 'Um evento dura no máximo 2 dias.');
   return { nome, inicio, fim };
 }
+
+/** 24 horas depois do início (sem horário, da criação) o evento aberto vira pendente. */
+const isPending = (night, now = Date.now()) => !night.encerrada_em
+  && now - new Date(night.inicio || night.criada_em).getTime() > PENDING_MS;
 
 const productName = (value) => V.text(value, { field: 'Produto', min: 2, max: 80 });
 const employeeName = (value) => V.text(value, { field: 'Nome do funcionário', min: 2, max: 40 });
@@ -202,15 +225,17 @@ function createOperation({ db, secret }) {
       const revisao = Number((await one(c, 'SELECT revisao FROM estabelecimentos WHERE id = $1', [est])).revisao);
       if (since !== null && since === revisao) return { revisao, semMudancas: true };
 
-      // Eventos abertos ou agendados, e os encerrados nas últimas 24 horas, com todas as comandas deles
+      // Eventos abertos e os encerrados no último mês (com as contagens). As comandas vêm só dos
+      // abertos e dos encerrados nas últimas 24 horas; as dos mais antigos, quando alguém entra nele.
       const cutoff = new Date(Date.now() - RECENT_CLOSED_MS).toISOString();
+      const shownSince = new Date(Date.now() - CLOSED_SHOWN_MS).toISOString();
       const visible = 'n.estabelecimento_id = $1 AND (n.encerrada_em IS NULL OR n.encerrada_em >= $2)';
       const inVisible = `JOIN noites n ON n.estabelecimento_id = t.estabelecimento_id AND n.id = t.noite_id WHERE ${visible}`;
       const employees = await c.query(
         'SELECT * FROM funcionarios WHERE estabelecimento_id = $1 ORDER BY nome_chave', [est]
       );
       const products = await productRows(c, est);
-      const nights = await c.query(`SELECT n.* FROM noites n WHERE ${visible} ORDER BY n.inicio, n.id`, [est, cutoff]);
+      const nights = await c.query(`${NIGHTS} WHERE ${visible} ORDER BY n.criada_em, n.id`, [est, shownSince]);
       const tabs = await c.query(`SELECT t.* FROM comandas t ${inVisible} ORDER BY t.criada_em, t.id`, [est, cutoff]);
       const orders = await c.query(
         `SELECT p.* FROM pedidos p
@@ -412,7 +437,8 @@ function createOperation({ db, secret }) {
     const night = (await one(c, 'SELECT * FROM noites WHERE estabelecimento_id = $1 AND id = $2', [est, id]))
       || V.fail(404, 'Evento não encontrado.');
     if (night.encerrada_em) V.fail(409, 'Este evento está encerrado.');
-    if (new Date(night.inicio) > new Date()) V.fail(409, 'Este evento ainda não começou. Abra as comandas a partir do horário de início.');
+    if (night.inicio && new Date(night.inicio) > new Date()) V.fail(409, 'Este evento ainda não começou. Abra as comandas a partir do horário de início.');
+    if (isPending(night)) V.fail(409, 'Este evento passou de 24 horas e está pendente: não abre comanda nova. Encerre as contas e o evento, ou crie um evento novo.');
     return night;
   }
 
@@ -614,7 +640,7 @@ function createOperation({ db, secret }) {
   }
 
   /* ---------- Eventos: a noite de trabalho (só admin) ---------- */
-  const findNight = (c, est, id) => one(c, 'SELECT * FROM noites WHERE estabelecimento_id = $1 AND id = $2', [est, id]);
+  const findNight = (c, est, id) => one(c, `${NIGHTS} WHERE n.estabelecimento_id = $1 AND n.id = $2`, [est, id]);
   const requiredNight = async (c, est, id) => (await findNight(c, est, id)) || V.fail(404, 'Evento não encontrado.');
 
   function addEvent(est, body, actorId) {
@@ -635,7 +661,9 @@ function createOperation({ db, secret }) {
     return mutate(est, async (c) => {
       const night = await requiredNight(c, est, id);
       if (night.encerrada_em) V.fail(409, 'Reabra o evento para editar.');
-      const f = eventFields(body, { nome: night.nome, inicio: new Date(night.inicio), fim: new Date(night.fim) });
+      const f = eventFields(body, {
+        nome: night.nome, inicio: night.inicio && new Date(night.inicio), fim: night.fim && new Date(night.fim)
+      });
       await c.query(
         'UPDATE noites SET nome = $3, inicio = $4, fim = $5 WHERE estabelecimento_id = $1 AND id = $2',
         [est, id, f.nome, f.inicio, f.fim]
@@ -684,6 +712,38 @@ function createOperation({ db, secret }) {
     });
   }
 
+  /** Encerrados num período (o filtro de meses da tela), mais recentes primeiro. */
+  function closedEvents(est, de, ate) {
+    const from = Date.parse(de);
+    const to = Date.parse(ate);
+    if (Number.isNaN(from) || Number.isNaN(to) || to <= from) V.fail(400, 'Período inválido.');
+    if (to - from > MAX_ARCHIVE_MS) V.fail(400, 'Escolha um período de no máximo 2 anos.');
+    return db.snapshot(async (c) => ({
+      eventos: (await c.query(
+        `${NIGHTS} WHERE n.estabelecimento_id = $1 AND n.encerrada_em >= $2 AND n.encerrada_em < $3
+          ORDER BY n.encerrada_em DESC, n.id LIMIT 500`,
+        [est, new Date(from).toISOString(), new Date(to).toISOString()]
+      )).rows.map(toEvent)
+    }));
+  }
+
+  /** Todas as comandas de um evento (para entrar num encerrado há mais de 24 horas). */
+  function eventTabs(est, id) {
+    return db.snapshot(async (c) => {
+      const night = await requiredNight(c, est, id);
+      const tabs = await c.query(
+        'SELECT * FROM comandas WHERE estabelecimento_id = $1 AND noite_id = $2 ORDER BY criada_em, id', [est, id]
+      );
+      const orders = await c.query(
+        `SELECT p.* FROM pedidos p
+           JOIN comandas t ON t.estabelecimento_id = p.estabelecimento_id AND t.id = p.comanda_id
+          WHERE t.estabelecimento_id = $1 AND t.noite_id = $2 ORDER BY p.criado_em, p.id`,
+        [est, id]
+      );
+      return { evento: toEvent(night), comandas: groupTabs(tabs.rows, orders.rows) };
+    });
+  }
+
   /* ---------- Clientes fixos (só admin cadastra) ---------- */
   const DUPLICATE_CUSTOMER = 'Já existe um cliente ativo com esse CPF.';
   const findCustomer = (c, est, id) => one(c, 'SELECT * FROM clientes WHERE estabelecimento_id = $1 AND id = $2', [est, id]);
@@ -727,7 +787,7 @@ function createOperation({ db, secret }) {
   }
 
   return {
-    addEvent, updateEvent, closeEvent, reopenEvent, removeEvent,
+    addEvent, updateEvent, closeEvent, reopenEvent, removeEvent, closedEvents, eventTabs,
     listCustomers, addCustomer, updateCustomer,
     data, history,
     listUsers, addEmployee, updateEmployee,

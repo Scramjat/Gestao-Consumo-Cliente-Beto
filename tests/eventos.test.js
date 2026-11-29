@@ -40,7 +40,9 @@ test('só admin cria evento; nome, data e horas são conferidos', async () => {
     { nome: ' ', inicio: at(0), fim: at(HOUR) },
     { inicio: 'ontem', fim: at(HOUR) },
     { inicio: at(HOUR), fim: at(0) },
-    { inicio: at(0), fim: at(49 * HOUR) }
+    { inicio: at(0), fim: at(49 * HOUR) },
+    { inicio: at(0) },                       // início sem fim
+    { semHorario: 'sim' }
   ]) {
     assert.equal((await bar.newEvent(body)).status, 400, JSON.stringify(body));
   }
@@ -48,6 +50,43 @@ test('só admin cria evento; nome, data e horas são conferidos', async () => {
   assert.equal(ok.status, 200);
   const { eventos } = await bar.read();
   assert.deepEqual(eventos.map((e) => [e.nome, e.encerradaEm]), [['Sexta', null]]);
+  assert.ok(Date.now() - Date.parse(eventos[0].criadaEm) < 60e3);   // a criação é sempre gravada
+});
+
+test('data e horário são opcionais; sem eles o evento já recebe comandas', async () => {
+  const bar = await setup();
+  const { data: { evento } } = await bar.newEvent({ nome: 'Sem hora', semHorario: true });
+  assert.deepEqual([evento.inicio, evento.fim], [null, null]);
+  assert.ok(evento.criadaEm);
+  assert.equal((await bar.open(evento, await app.customerOf(bar))).status, 200);
+
+  // Dá para informar depois, e tirar de novo
+  const withTime = await app.ok('PATCH', `/api/eventos/${evento.id}`, { ...bar.auth, body: { inicio: at(-HOUR), fim: at(HOUR) } });
+  assert.ok(withTime.evento.inicio);
+  const without = await app.ok('PATCH', `/api/eventos/${evento.id}`, { ...bar.auth, body: { semHorario: true } });
+  assert.deepEqual([without.evento.inicio, without.evento.fim], [null, null]);
+});
+
+test('24 horas depois do início (sem horário, da criação) o evento fica pendente e não abre comanda nova', async () => {
+  const bar = await setup();
+  const semHora = (await bar.newEvent({ nome: 'Sem hora', semHorario: true })).data.evento;
+  const antiga = await app.customerOf(bar, 'Antiga');
+  const aberta = (await bar.open(semHora, antiga)).data.comanda;
+  await app.query("UPDATE noites SET criada_em = now() - interval '25 hours' WHERE id = $1", [semHora.id]);
+  const pending = await bar.open(semHora, await app.customerOf(bar, 'Nova'));
+  assert.equal(pending.status, 409);
+  assert.match(pending.data.erro, /pendente/);
+  // As comandas que já estavam abertas continuam: lança, paga, e o evento encerra
+  await bar.order(aberta);
+  await bar.pay(aberta);
+  await app.ok('POST', `/api/eventos/${semHora.id}/encerrar`, bar.auth);
+
+  const comHora = (await bar.newEvent({ nome: 'Ontem', inicio: at(-25 * HOUR), fim: at(-20 * HOUR) })).data.evento;
+  assert.equal((await bar.open(comHora, await app.customerOf(bar, 'Outra'))).status, 409);
+  // Agendado longe: criado há mais de 24h, mas conta a partir do início
+  const agendado = (await bar.newEvent({ nome: 'Sábado', inicio: at(-HOUR), fim: at(5 * HOUR) })).data.evento;
+  await app.query("UPDATE noites SET criada_em = now() - interval '10 days' WHERE id = $1", [agendado.id]);
+  assert.equal((await bar.open(agendado, await app.customerOf(bar, 'Mais uma'))).status, 200);
 });
 
 test('evento agendado não recebe comanda antes do início', async () => {
@@ -147,12 +186,34 @@ test('a tela recebe os eventos abertos e os encerrados nas últimas 24h, com as 
   assert.deepEqual(data.eventos.map((e) => e.nome).sort(), ['Antigo', 'Atual']);
   assert.equal(data.comandas.length, 2);
 
-  // Encerrado há mais de 24 horas: some da tela, com as comandas
+  // Encerrado há mais de 24 horas: o evento continua na lista (com a contagem), as comandas não vêm
+  const bump = () => app.query('UPDATE estabelecimentos SET revisao = revisao + 1 WHERE id = $1', [bar.id]);
   await app.query("UPDATE noites SET encerrada_em = now() - interval '25 hours' WHERE id = $1", [antigo.id]);
-  await app.query("UPDATE estabelecimentos SET revisao = revisao + 1 WHERE id = $1", [bar.id]);
+  await bump();
+  data = await bar.read();
+  assert.deepEqual(data.eventos.map((e) => e.nome).sort(), ['Antigo', 'Atual']);
+  assert.deepEqual(data.eventos.find((e) => e.nome === 'Antigo').comandas, 1);
+  assert.deepEqual(data.comandas.map((c) => c.cliente), ['Novo']);
+  // Ao entrar nele, as comandas vêm à parte
+  const tabs = await app.ok('GET', `/api/eventos/${antigo.id}/comandas`, { token: bar.ana.token });
+  assert.deepEqual(tabs.comandas.map((c) => [c.cliente, c.pedidos.length]), [['Velho', 1]]);
+
+  // Encerrado há mais de um mês: sai da lista; o filtro de meses acha
+  await app.query("UPDATE noites SET encerrada_em = now() - interval '40 days' WHERE id = $1", [antigo.id]);
+  await bump();
   data = await bar.read();
   assert.deepEqual(data.eventos.map((e) => e.nome), ['Atual']);
-  assert.deepEqual(data.comandas.map((c) => c.cliente), ['Novo']);
+  const range = (from, to) => `/api/eventos/encerrados?de=${at(from)}&ate=${at(to)}`;
+  const found = await app.ok('GET', range(-60 * 24 * HOUR, 0), { token: bar.ana.token });
+  assert.deepEqual(found.eventos.map((e) => [e.nome, e.comandas, e.abertas]), [['Antigo', 1, 0]]);
+  assert.equal((await app.ok('GET', range(-20 * 24 * HOUR, 0), { token: bar.ana.token })).eventos.length, 0);
+  assert.equal((await app.call('GET', range(0, -HOUR), { token: bar.ana.token })).status, 400);
+  assert.equal((await app.call('GET', range(-800 * 24 * HOUR, 0), { token: bar.ana.token })).status, 400);
+
+  // Outro bar não vê nem entra
+  const outro = await setup();
+  assert.equal((await app.ok('GET', range(-60 * 24 * HOUR, 0), { token: outro.ana.token })).eventos.length, 0);
+  assert.equal((await app.call('GET', `/api/eventos/${antigo.id}/comandas`, { token: outro.ana.token })).status, 404);
 });
 
 test('comandas da versão anterior vão para eventos e os nomes viram clientes', async () => {

@@ -1,8 +1,11 @@
 /* =========================================================
    Eventos: a noite (ou o dia) de trabalho do bar
-   A primeira tela lista os eventos. Entrar num evento mostra as
-   comandas dele. Só administradores criam, editam, encerram e
-   reabrem; o evento só encerra com todas as comandas pagas.
+   A primeira tela lista os eventos, separados em Em andamento,
+   Agendados, Pendentes (24h depois do início, ou da criação, sem
+   encerrar) e Encerrados (último mês, ou os meses do filtro).
+   Entrar num evento mostra as comandas dele. Só administradores
+   criam, editam, encerram e reabrem; o evento só encerra com todas
+   as comandas pagas.
    ========================================================= */
 
 const Events = (() => {
@@ -14,6 +17,20 @@ const Events = (() => {
     tabs: $('#tabsView'),
     list: $('#eventList'),
     empty: $('#eventsEmpty'),
+    none: $('#eventsNone'),
+    noneTitle: $('#eventsNoneTitle'),
+    noneText: $('#eventsNoneText'),
+    stats: $('#eventStats'),
+    counts: {
+      running: $('#evCountRunning'), scheduled: $('#evCountScheduled'),
+      pending: $('#evCountPending'), closed: $('#evCountClosed')
+    },
+    closedHint: $('#evClosedHint'),
+    archiveForm: $('#eventArchive'),
+    archiveFrom: $('#archiveFrom'),
+    archiveTo: $('#archiveTo'),
+    archiveReset: $('#archiveReset'),
+    archiveError: $('#archiveError'),
     emptyText: $('#eventsEmptyText'),
     add: $('#btnAddEvent'),
     emptyAdd: $('#btnEmptyEvent'),
@@ -30,6 +47,8 @@ const Events = (() => {
     date: $('#eventDate'),
     start: $('#eventStart'),
     end: $('#eventEnd'),
+    noTime: $('#eventNoTime'),
+    times: $('#eventTimes'),
     error: $('#eventError')
   };
 
@@ -37,19 +56,24 @@ const Events = (() => {
   let editingId = null;
   let newId = null;
   let shown = '';
+  let filter = 'running';
+  const loading = new Set();       // eventos encerrados com comandas a caminho
 
   /* ---------- Situação e textos ---------- */
+  const PENDING_MS = 24 * 3600 * 1000;
+
+  /** Pendente: 24h depois do início (sem horário, da criação) e ainda não encerrado. */
   function status(ev, now = Date.now()) {
     if (ev.closedAt) return 'closed';
-    if (now < Date.parse(ev.start)) return 'scheduled';
-    if (now > Date.parse(ev.end)) return 'late';
+    if (ev.start && now < Date.parse(ev.start)) return 'scheduled';
+    if (now - Date.parse(ev.start || ev.createdAt) > PENDING_MS) return 'pending';
     return 'running';
   }
 
   const BADGES = {
     scheduled: ['Agendado', 'badge--soon'],
     running: ['Em andamento', 'badge--on'],
-    late: ['Passou do horário', 'badge--late'],
+    pending: ['Pendente', 'badge--late'],
     closed: ['Encerrado', 'badge--done']
   };
 
@@ -57,24 +81,26 @@ const Events = (() => {
   const hour = (iso) => { const d = new Date(iso); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
   const day = (iso) => new Date(iso).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
 
-  /** "sex., 29/11 · 21:00 às 03:00" */
+  /** "sex., 29/11 · 21:00 às 03:00" ou, sem horário, "Sem horário · criado sex., 29/11 às 20:10" */
   function when(ev) {
+    if (!ev.start) return `Sem horário · criado ${day(ev.createdAt)} às ${hour(ev.createdAt)}`;
     const crosses = new Date(ev.start).toDateString() !== new Date(ev.end).toDateString();
     return `${day(ev.start)} · ${hour(ev.start)} às ${hour(ev.end)}${crosses ? ' (dia seguinte)' : ''}`;
   }
 
+  /** Quantas comandas o evento tem (o servidor conta, inclusive as dos encerrados antigos). */
   function counts(ev) {
     const tabs = Store.get().clients.filter((c) => c.eventId === ev.id);
-    const open = tabs.filter((c) => !c.closedAt).length;
-    return { total: tabs.length, open };
+    // As comandas que estão na tela são mais novas que a contagem (que só muda com a atualização)
+    if (!ev.closedAt && tabs.length) return { total: tabs.length, open: tabs.filter((c) => !c.closedAt).length };
+    return { total: ev.total || 0, open: ev.open || 0 };
   }
 
   const isAdmin = () => Api.isAdmin();
 
-  /** Comandas só abrem num evento que começou e não foi encerrado. */
+  /** Comandas só abrem num evento em andamento (começou, não passou de 24h, não foi encerrado). */
   function canOpenTabs(ev = Store.currentEvent()) {
-    const s = ev && status(ev);
-    return s === 'running' || s === 'late';
+    return !!ev && status(ev) === 'running';
   }
 
   /* ---------- Botões de admin (no card e na barra) ---------- */
@@ -121,33 +147,76 @@ const Events = (() => {
       </article>`;
   }
 
-  /** Em andamento primeiro, depois os agendados (o mais próximo antes), depois os encerrados. */
-  function sorted(events) {
-    const rank = { running: 0, late: 0, scheduled: 1, closed: 2 };
-    return events.slice().sort((a, b) => {
-      const ra = rank[status(a)];
-      const rb = rank[status(b)];
-      if (ra !== rb) return ra - rb;
-      return ra === 2 ? b.closedAt.localeCompare(a.closedAt) : a.start.localeCompare(b.start);
-    });
+  /** Encerrados: o mais recente primeiro. Os outros: pelo início (ou criação), o mais próximo primeiro. */
+  function sorted(events, kind) {
+    const key = (e) => e.start || e.createdAt;
+    return events.slice().sort((a, b) => (kind === 'closed'
+      ? b.closedAt.localeCompare(a.closedAt)
+      : kind === 'scheduled' ? key(a).localeCompare(key(b)) : key(b).localeCompare(key(a))));
+  }
+
+  const EMPTY = {
+    running: ['Nenhum evento em andamento', 'Crie o evento da noite ou entre num agendado quando ele começar.'],
+    scheduled: ['Nenhum evento agendado', 'Eventos com data e horário no futuro aparecem aqui.'],
+    pending: ['Nenhum evento pendente', 'Aqui ficam os eventos que passaram de 24 horas sem ser encerrados.'],
+    closed: ['Nenhum evento encerrado', 'Aqui aparecem os encerrados no último mês. Para outros meses, use o filtro acima.']
+  };
+
+  /** Encerrados mostrados: os do filtro de meses, ou os do último mês. */
+  const closedList = () => Store.archivedEvents() || Store.events().filter((e) => e.closedAt);
+
+  function setFilter(next) {
+    filter = next;
+    els.stats.querySelectorAll('[data-event-filter]').forEach((b) => b.classList.toggle('is-active', b.dataset.eventFilter === next));
+    shown = null;   // força redesenhar, mesmo que a aba nova esteja vazia
+    renderHome();
   }
 
   /* ---------- Desenho ---------- */
   function renderHome() {
     const loaded = Store.isLoaded();
     const events = Store.events();
+    const groups = { running: [], scheduled: [], pending: [], closed: closedList() };
+    for (const ev of events) if (!ev.closedAt) groups[status(ev)].push(ev);
+    for (const [kind, el] of Object.entries(els.counts)) UI.setStat(el, groups[kind].length);
+    els.closedHint.textContent = Store.archivedEvents() ? 'Nos meses do filtro' : 'No último mês';
+
     els.add.hidden = !isAdmin();
     els.emptyAdd.hidden = !isAdmin();
     els.emptyText.textContent = isAdmin()
       ? 'Crie o evento da noite para começar a abrir comandas.'
       : 'Peça a um administrador para criar o evento da noite.';
-    const html = loaded ? sorted(events).map(card).join('') : '<p class="item-empty">Carregando…</p>';
+    els.archiveForm.hidden = filter !== 'closed';
+    els.archiveReset.hidden = !Store.archivedEvents();
+
+    const list = groups[filter];
+    const html = loaded ? sorted(list, filter).map(card).join('') : '<p class="item-empty">Carregando…</p>';
     // Só redesenha se mudou, para não tirar o botão debaixo do dedo
     if (html !== shown) {
       els.list.innerHTML = html;
       shown = html;
     }
-    els.empty.hidden = !loaded || events.length > 0;
+    // Nenhum evento na casa: convite para criar o primeiro. Aba vazia: explica o que entra nela.
+    const nothing = loaded && !events.length && !Store.archivedEvents();
+    els.empty.hidden = !nothing;
+    els.stats.hidden = nothing;
+    els.none.hidden = !loaded || nothing || list.length > 0;
+    [els.noneTitle.textContent, els.noneText.textContent] = EMPTY[filter];
+  }
+
+  /** Evento encerrado: as comandas vêm do servidor ao entrar (as de mais de 24h não vêm na atualização). */
+  function ensureTabs() {
+    const id = Store.eventId();
+    if (!id || !Store.isLoaded() || loading.has(id) || Store.hasEventTabs(id)) return;
+    const ev = Store.currentEvent();
+    if (ev && !ev.closedAt) return;
+    loading.add(id);
+    Store.loadEvent(id)
+      .catch((e) => {
+        // Evento excluído (ou de outro bar): volta para a lista
+        if (e.status === 404) Store.setEvent(null);
+      })
+      .finally(() => loading.delete(id));
   }
 
   function renderBar(ev) {
@@ -160,6 +229,7 @@ const Events = (() => {
     const html = tools(ev, { inBar: true });
     if (els.barTools.innerHTML !== html) els.barTools.innerHTML = html;
     let note = '';
+    if (s === 'pending') note = 'Este evento passou de 24 horas sem ser encerrado: está pendente e não abre comanda nova. Encerre as contas que faltam e o evento.';
     if (s === 'scheduled') note = `Este evento começa ${day(ev.start)} às ${hour(ev.start)}. As comandas abrem a partir desse horário.`;
     if (s === 'closed') note = isAdmin()
       ? 'Evento encerrado. Para mexer nas comandas, reabra o evento.'
@@ -171,6 +241,7 @@ const Events = (() => {
   /** Mostra a lista de eventos ou o evento aberto. Devolve o evento aberto (ou null). */
   function render() {
     const logged = Api.hasSession();
+    if (logged) ensureTabs();
     const ev = logged ? Store.currentEvent() : null;
     els.home.hidden = !logged || !!ev;
     els.tabs.hidden = !ev;
@@ -199,6 +270,9 @@ const Events = (() => {
     window.scrollTo({ top: 0 });
   }
 
+  /** Eventos da lista atual (inclui os encerrados do filtro de meses). */
+  const findEvent = (id) => Store.events().find((x) => x.id === id) || (Store.archivedEvents() || []).find((x) => x.id === id);
+
   function leave() {
     Store.setEvent(null);
     window.scrollTo({ top: 0 });
@@ -211,7 +285,7 @@ const Events = (() => {
       case 'close': {
         const ok = await UI.confirm({
           title: `Encerrar ${ev.name}?`,
-          message: 'Todas as comandas já foram pagas. O evento sai da lista em 24 horas e pode ser reaberto até lá.',
+          message: 'Todas as comandas já foram pagas. O evento vai para Encerrados e pode ser reaberto depois.',
           confirmText: 'Encerrar evento',
           tone: 'primary',
           icon: 'receipt'
@@ -243,12 +317,21 @@ const Events = (() => {
     newId = ev ? null : Api.newId();
     els.title.textContent = ev ? 'Editar evento' : 'Novo evento';
     els.name.value = ev ? ev.name : '';
-    els.date.value = dateInput(ev ? new Date(ev.start) : new Date());
-    els.start.value = ev ? hour(ev.start) : '18:00';
-    els.end.value = ev ? hour(ev.end) : '02:00';
+    els.noTime.checked = !!ev && !ev.start;
+    els.date.value = dateInput(ev?.start ? new Date(ev.start) : new Date());
+    els.start.value = ev?.start ? hour(ev.start) : '18:00';
+    els.end.value = ev?.end ? hour(ev.end) : '02:00';
+    syncTimes();
     els.error.textContent = '';
     UI.Modal.open(els.dialog);
     els.name.focus();
+  }
+
+  /** "Não quero informar": trava a data e os horários. */
+  function syncTimes() {
+    const off = els.noTime.checked;
+    [els.date, els.start, els.end].forEach((input) => { input.disabled = off; });
+    els.times.classList.toggle('is-off', off);
   }
 
   /** Data e horas do formulário em início e fim (o fim antes do início é no dia seguinte). */
@@ -265,9 +348,10 @@ const Events = (() => {
   async function save(e) {
     e.preventDefault();
     const name = els.name.value.trim();
-    const times = readTimes();
+    const noTime = els.noTime.checked;
+    const times = noTime ? { noTime } : readTimes();
     if (name.length < 2) { els.error.textContent = 'Digite o nome do evento.'; els.name.focus(); return; }
-    if (!times) { els.error.textContent = 'Preencha a data, o início e o fim.'; return; }
+    if (!times) { els.error.textContent = 'Preencha a data, o início e o fim, ou marque que não quer informar.'; return; }
     await UI.whileBusy(els.form.querySelector('[type="submit"]'), async () => {
       try {
         if (editingId) await Store.updateEvent(editingId, { name, ...times });
@@ -284,9 +368,7 @@ const Events = (() => {
   function onClick(e) {
     const button = e.target.closest('[data-event-action]');
     const host = e.target.closest('[data-event-id]');
-    const ev = host
-      ? Store.events().find((x) => x.id === host.dataset.eventId)
-      : Store.currentEvent();
+    const ev = host ? findEvent(host.dataset.eventId) : Store.currentEvent();
     if (!ev) return;
     if (button) {
       if (!button.disabled) act(ev, button.dataset.eventAction);
@@ -295,8 +377,41 @@ const Events = (() => {
     }
   }
 
+  /* ---------- Encerrados de outros meses ---------- */
+  const monthStart = (value) => { const [y, m] = value.split('-').map(Number); return new Date(y, m - 1, 1); };
+
+  async function searchArchive(e) {
+    e.preventDefault();
+    els.archiveError.textContent = '';
+    const from = els.archiveFrom.value;
+    const to = els.archiveTo.value || from;
+    if (!from) { els.archiveError.textContent = 'Escolha o mês inicial.'; return; }
+    if (to < from) { els.archiveError.textContent = 'O mês final precisa ser depois do inicial.'; return; }
+    const end = monthStart(to);
+    end.setMonth(end.getMonth() + 1);   // até o fim do mês final
+    await UI.whileBusy(els.archiveForm.querySelector('[type="submit"]'), async () => {
+      try {
+        const found = await Store.searchClosed(monthStart(from).toISOString(), end.toISOString());
+        UI.toast(`${Utils.plural(found.length, 'evento encerrado', 'eventos encerrados')} no período`, { type: 'info' });
+      } catch (err) {
+        els.archiveError.textContent = err.message;
+      }
+    });
+  }
+
   function bind() {
     UI.Modal.bind(els.dialog);
+    els.noTime.addEventListener('change', () => { syncTimes(); els.error.textContent = ''; });
+    els.stats.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-event-filter]');
+      if (btn) setFilter(btn.dataset.eventFilter);
+    });
+    els.archiveForm.addEventListener('submit', searchArchive);
+    els.archiveReset.addEventListener('click', () => {
+      els.archiveForm.reset();
+      els.archiveError.textContent = '';
+      Store.searchClosed(null);
+    });
     els.form.addEventListener('submit', save);
     els.form.addEventListener('input', () => { els.error.textContent = ''; });
     [els.add, els.emptyAdd].forEach((b) => b.addEventListener('click', () => openDialog()));
