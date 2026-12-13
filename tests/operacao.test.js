@@ -325,6 +325,7 @@ test('o histórico da gerência traz as contas encerradas do período', async ()
   assert.deepEqual(full.comandas.map((c) => [c.cliente, !!c.encerradaEm]), [['Carlos', true], ['Ainda aberta', false]]);
   assert.deepEqual(full.funcionarios.map((f) => f.nome), ['Ana', 'Bruno', 'Dono']);
   assert.deepEqual(full.produtos.map((p) => p.precoCentavos), [750]);
+  assert.deepEqual(full.eventos.map((e) => [e.id, e.nome]), [[bar.noite.id, bar.noite.nome]]);
 
   const outro = await setup();
   const alheio = await app.ok('GET', `${range(-86400000, 86400000)}&abertas=1`, outro.auth);

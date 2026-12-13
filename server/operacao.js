@@ -289,9 +289,16 @@ function createOperation({ db, secret }) {
         params
       );
       const events = await c.query(Audit.SQL, params);
+      // Nome do evento de cada comanda, para a planilha
+      const nights = await c.query(
+        `SELECT n.id, n.nome FROM noites n
+          WHERE n.estabelecimento_id = $1 AND n.id IN (SELECT t.noite_id FROM comandas t WHERE ${where})`,
+        params
+      );
       return {
         funcionarios: employees.rows.map(toEmployee),
         produtos: products.map(toProduct),
+        eventos: nights.rows.map((n) => ({ id: n.id, nome: n.nome })),
         comandas: groupTabs(tabs.rows, orders.rows),
         ...Audit.summarize(events.rows)
       };

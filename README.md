@@ -76,7 +76,9 @@ Reabrir comanda e cancelar itens podem ser feitos por qualquer colaborador. Para
 
 Continuam aparecendo mesmo que a comanda seja excluída. O período vale para o horário da reabertura ou do cancelamento. Um destaque **não prova** irregularidade (pode ser a correção de um erro), e o nome é o de quem estava logado. Uma comanda "ainda aberta" não é destacada: confira antes de fechar o dia. A tela mostra os 200 registros mais recentes de cada quadro; a planilha traz todos do período.
 
-A planilha tem as abas **Garçons**, **Contas** (responsável, quem lançou, quem encerrou, pagamento), **Pedidos** (data, hora e quem lançou), **Produtos**, **Reaberturas** e **Cancelamentos**, no mesmo período da tela.
+A planilha tem as abas **Consumo por cliente**, **Contas** (responsável, quem lançou, quem encerrou, pagamento), **Pedidos** (data, hora e quem lançou), **Produtos**, **Garçons**, **Reaberturas** e **Cancelamentos**, no mesmo período da tela.
+
+**Consumo por cliente** é a primeira aba: cada comanda é um bloco, com uma linha por produto (quantidade, valor unitário e total), o garçom responsável, o evento e uma linha de total. O bloco mostra o consumo inteiro da comanda, mesmo o anterior ao período. Comanda encerrada usa os preços do pagamento; aberta, os atuais. Ao somar a coluna de valores, não some junto as linhas de total.
 
 ## Cópia de segurança
 

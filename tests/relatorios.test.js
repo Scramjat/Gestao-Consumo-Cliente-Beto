@@ -90,7 +90,7 @@ const column = (sheet, header) => {
 
 test('planilha: abas, colunas de garçom e recorte do período', () => {
   const all = sheets();
-  assert.deepEqual(Object.keys(all), ['Garçons', 'Contas', 'Pedidos', 'Produtos', 'Reaberturas', 'Cancelamentos']);
+  assert.deepEqual(Object.keys(all), ['Consumo por cliente', 'Contas', 'Pedidos', 'Produtos', 'Garçons', 'Reaberturas', 'Cancelamentos']);
   for (const sheet of Object.values(all)) {
     assert.equal(sheet.widths.length, sheet.headers.length, sheet.name);
     for (const row of sheet.rows) assert.equal(row.length, sheet.headers.length, sheet.name);
@@ -110,6 +110,38 @@ test('planilha: abas, colunas de garçom e recorte do período', () => {
   assert.deepEqual(column(all.Produtos, 'Produto'), ['Cerveja', 'Fritas']);
   assert.deepEqual(column(all.Produtos, 'Quantidade total'), [6, 2]);
   assert.deepEqual(column(all.Produtos, 'Valor total'), [45, '']);
+});
+
+test('planilha: consumo por cliente, produto a produto, com o total de cada comanda', () => {
+  const withEvent = structuredClone(state);
+  withEvent.events = [{ id: 'e1', name: 'Sexta' }];
+  withEvent.clients[0].eventId = 'e1';
+  withEvent.clients.push(tab('vazia', {}));
+  const sheet = Excel.buildSheets(withEvent, START)[0];
+  assert.equal(sheet.name, 'Consumo por cliente');
+  for (const row of sheet.rows) assert.equal(row.length, sheet.headers.length);
+
+  const headers = ['Cliente', 'Garçom responsável', 'Produto', 'Quantidade', 'Valor unitário', 'Valor total'];
+  const table = headers.map((h) => column(sheet, h));
+  assert.deepEqual(sheet.rows.map((_, r) => table.map((c) => c[r])), [
+    ['virada', 'Ana', 'Cerveja', 2, 7, 14],
+    ['Total virada', 'Ana', '', 2, '', 14],
+    ['paga', 'Ana', 'Cerveja', 5, 7, 35],
+    ['Total paga', 'Ana', '', 5, '', 35],
+    ['aberta', 'Bruno', 'Cerveja', 1, 10, 10],
+    ['aberta', 'Bruno', 'Fritas', 2, 'sem preço', 'sem preço'],
+    ['Total aberta', 'Bruno', 'Total incompleto: 2 itens sem preço', 3, '', 10],
+    ['vazia', 'Ana', 'Sem consumo', 0, '', '']
+  ]);
+  assert.deepEqual(column(sheet, 'Evento').slice(2, 4), ['Sexta', 'Sexta']);
+});
+
+test('planilha: número inválido vira célula vazia, sem corromper o arquivo', () => {
+  const broken = structuredClone(state);
+  broken.clients[0].createdAt = 'data ruim';
+  broken.clients[0].payment.totalCents = undefined;
+  const text = Buffer.from(Excel.build(broken, START)).toString('utf8');
+  assert.doesNotMatch(text, /<v>(NaN|undefined|Infinity)<\/v>/);
 });
 
 test('planilha: gera um arquivo .xlsx e trata texto perigoso como texto', () => {

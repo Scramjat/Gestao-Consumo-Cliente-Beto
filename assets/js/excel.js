@@ -2,19 +2,21 @@
    Planilha Excel (.xlsx) de um período
    Gerada aqui mesmo, sem bibliotecas externas.
    Abas:
-     - Garçons   -> mesas, faturamento e itens de cada um
+     - Consumo por cliente -> cada comanda, produto a produto, com o total
      - Contas    -> uma conta por linha, com quem atendeu
      - Pedidos   -> cada pedido com data, hora e quem lançou
      - Produtos  -> total pedido de cada produto
+     - Garçons   -> mesas, faturamento e itens de cada um
      - Reaberturas   -> comandas encerradas que foram reabertas
      - Cancelamentos -> o que foi cancelado, por quem e quando
-   Contas: as que tiveram pedido ou foram encerradas no período.
+   Contas e Consumo por cliente: as que tiveram pedido ou foram
+   encerradas no período, com o consumo inteiro da comanda.
    Pedidos e Produtos: só os pedidos feitos no período.
    ========================================================= */
 
 (function (root) {
   /* ---------- Formatos de célula (índices de styles.xml) ---------- */
-  const S = { text: 0, header: 1, dateTime: 2, date: 3, time: 4, bold: 5, number: 6, open: 7, closed: 8, money: 9 };
+  const S = { text: 0, header: 1, dateTime: 2, date: 3, time: 4, bold: 5, number: 6, open: 7, closed: 8, money: 9, totalMoney: 10, totalNumber: 11 };
 
   const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -41,7 +43,7 @@
 <border><left/><right/><top/><bottom style="thin"><color rgb="FFE6E1D8"/></bottom><diagonal/></border>
 </borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="10">
+<cellXfs count="12">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"><alignment vertical="top" wrapText="1"/></xf>
 <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"><alignment vertical="center"/></xf>
 <xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"><alignment horizontal="left" vertical="top"/></xf>
@@ -52,6 +54,8 @@
 <xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment vertical="top"/></xf>
 <xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"><alignment vertical="top"/></xf>
 <xf numFmtId="167" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"><alignment horizontal="right" vertical="top"/></xf>
+<xf numFmtId="167" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="right" vertical="top"/></xf>
+<xf numFmtId="1" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="top"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
@@ -87,7 +91,8 @@
   /* ---------- Planilhas ---------- */
   // Célula: { v: valor, s: estilo, t: 'n' (número) | 's' (texto) }
   const txt = (v, s = S.text) => ({ v: v ?? '', s, t: 's' });
-  const num = (v, s = S.number) => ({ v, s, t: 'n' });
+  // Um número inválido no XML corrompe o arquivo inteiro: vira célula vazia
+  const num = (v, s = S.number) => (Number.isFinite(v) ? { v, s, t: 'n' } : txt('', s));
   const when = (iso, s) => (iso ? num(excelDate(iso), s) : txt(''));
 
   function cellXml(cell, ref) {
@@ -123,7 +128,7 @@
   }
 
   /** Valor em reais (célula numérica com formato de moeda); vazio quando não tem preço. */
-  const money = (cents) => (cents == null ? txt('') : num(cents / 100, S.money));
+  const money = (cents, s = S.money) => (cents == null ? txt('') : num(cents / 100, s));
 
   function situation(client) {
     return client.closedAt ? txt('Encerrada', S.closed) : txt('Aberta', S.open);
@@ -132,7 +137,34 @@
   const billing = () => root.Billing || require('./billing.js');
   const waiterStats = () => root.WaiterStats || require('./waiter-stats.js');
 
-  /** state: { clients, products, employees }; start: início do período (ms). */
+  /**
+   * Um bloco por comanda: uma linha por produto e a linha do total.
+   * Cliente, mesa e garçom se repetem em todas, para o filtro do Excel.
+   */
+  function consumptionRows(client, bill, info) {
+    const head = (label, s) => [txt(label, s), tableCell(client), txt(info.waiter)];
+    const tail = [txt(formatCPF(client.cpf)), txt(info.event), when(client.createdAt, S.dateTime), txt(billing().methodLabel(bill.method))];
+    const price = (cents) => (cents == null ? txt('sem preço') : money(cents));
+    const row = (product, qty, unit, total) =>
+      [...head(client.name, S.bold), txt(product), qty, unit, total, situation(client), ...tail];
+
+    if (!bill.lines.length) return [row('Sem consumo', num(0), txt(''), txt(''))];
+
+    const lines = bill.lines.map((l) => row(l.product, num(l.qty), price(l.unitCents), price(l.totalCents)));
+    const unpriced = bill.lines.filter((l) => l.unitCents == null).reduce((sum, l) => sum + l.qty, 0);
+    const total = [
+      ...head(`Total ${client.name}`, S.open),
+      txt(unpriced ? `Total incompleto: ${unpriced} ${unpriced === 1 ? 'item' : 'itens'} sem preço` : '', S.open),
+      num(bill.lines.reduce((sum, l) => sum + l.qty, 0), S.totalNumber),
+      txt('', S.open),
+      money(bill.totalCents, S.totalMoney),
+      txt('', S.open),
+      ...tail
+    ];
+    return [...lines, total];
+  }
+
+  /** state: { clients, products, employees, events }; start: início do período (ms). */
   function buildSheets(state, start = 0) {
     const Billing = billing();
     const inPeriod = (iso) => !!iso && new Date(iso).getTime() >= start;
@@ -150,6 +182,13 @@
       const key = Billing.norm(product);
       return bills.get(client).lines.find((l) => Billing.norm(l.product) === key)?.unitCents ?? null;
     };
+
+    // Aba: Consumo por cliente
+    const events = new Map((state.events || []).map((e) => [e.id, e.name]));
+    const consumption = clients.flatMap((c) => consumptionRows(c, bills.get(c), {
+      waiter: who(c.waiterId),
+      event: events.get(c.eventId) || ''
+    }));
 
     // Aba: Garçons
     const waiterRows = waiterStats().compute(state, start).map((w) => [
@@ -261,10 +300,10 @@
 
     return [
       {
-        name: 'Garçons',
-        headers: ['Garçom', 'Mesas pagas (responsável)', 'Faturamento (responsável)', 'Ticket médio', 'Contas abertas agora', 'Itens lançados', 'Contas em que lançou', 'Valor lançado', 'Itens lançados sem preço'],
-        widths: [24, 26, 26, 15, 21, 15, 21, 16, 24],
-        rows: waiterRows
+        name: 'Consumo por cliente',
+        headers: ['Cliente', 'Mesa', 'Garçom responsável', 'Produto', 'Quantidade', 'Valor unitário', 'Valor total', 'Situação', 'CPF', 'Evento', 'Abertura', 'Pagamento'],
+        widths: [28, 8, 22, 34, 12, 15, 15, 12, 16, 24, 21, 13],
+        rows: consumption
       },
       {
         name: 'Contas',
@@ -283,6 +322,12 @@
         headers: ['Produto', 'Quantidade total', 'Valor unitário atual', 'Valor total', 'Nº de contas', 'Clientes'],
         widths: [30, 17, 20, 15, 15, 50],
         rows: productRows
+      },
+      {
+        name: 'Garçons',
+        headers: ['Garçom', 'Mesas pagas (responsável)', 'Faturamento (responsável)', 'Ticket médio', 'Contas abertas agora', 'Itens lançados', 'Contas em que lançou', 'Valor lançado', 'Itens lançados sem preço'],
+        widths: [24, 26, 26, 15, 21, 15, 21, 16, 24],
+        rows: waiterRows
       },
       {
         name: 'Reaberturas',
